@@ -248,6 +248,16 @@ export class Course {
   kappaAt(s: number): number { const [i] = this.idx(s); return this.kappa[i]; }
   slopeAt(s: number): number { return (this.yAt(s + 0.5) - this.yAt(s - 0.5)); }
 
+  /** 1 on a shaped jump (kicker → end of run-out), fading over 4 m: jump lines are groomed, not raw rock. */
+  groomed(s: number): number {
+    let g = 0;
+    for (const j of this.jumps) {
+      if (s < j.sStart - 4 || s > j.sEnd + 4) continue;
+      g = Math.max(g, smoothstep(j.sStart - 4, j.sStart, s) * (1 - smoothstep(j.sEnd, j.sEnd + 4, s)));
+    }
+    return g;
+  }
+
   /** Is s within a jump's air zone (between lip and landing)? */
   jumpAt(s: number): PlacedJump | undefined {
     return this.jumps.find(j => s >= j.sStart - 80 && s <= j.sEnd);

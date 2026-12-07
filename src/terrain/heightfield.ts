@@ -28,28 +28,36 @@ export class Terrain {
     const c = this.course;
     const p = c.params(leg.s);
     const ty = c.yAt(leg.s);
-    // irregular trail edges
-    const half = p.width * 0.5 + 0.5 * this.n2.n(x * 0.13, z * 0.13);
+    // irregular trail edges — the wobble fades out within 3 m of the edge: applied to the whole flank it
+    // slid every wall sideways ±0.5 m every few metres, which on a 3:1 face creased it like crumpled foil
     const ad = leg.dist; // true distance (not just lateral) so neighbouring legs fall away correctly
-    const dd = Math.max(0, ad - half);
+    const e0 = ad - p.width * 0.5;
+    const dd = Math.max(0, e0 - 0.5 * this.n2.n(x * 0.13, z * 0.13) * (1 - smoothstep(0, 3, e0)));
 
     // trail surface: banked in turns, tiny rocky texture
-    const micro = 0.045 * this.n3.n(x * 1.7, z * 1.7) + 0.025 * this.n3.n(x * 5.1, z * 5.1);
+    // physical micro-relief stays below suspension sag (~4 cm) so tyres keep contact; finer rock texture lives in the normal maps
+    const micro = (0.02 * this.n3.n(x * 1.7, z * 1.7) + 0.008 * this.n3.n(x * 5.1, z * 5.1)) * (1 - 0.85 * c.groomed(leg.s));
     const trailY = ty - p.bank * leg.d + micro;
 
     // ridge flanks: steeper and more broken with exposure
     const steep = lerp(0.32, 1.75, p.exposure);
-    const broken = this.n1.ridged(x * 0.018, z * 0.018, 4);
-    let nat = ty - steep * Math.pow(dd, 1.16) * (0.75 + 0.5 * broken);
-    // outcrops and fins along the flanks
-    nat += Math.min(dd, 30) * 0.12 * (this.n1.ridged(x * 0.024, z * 0.024, 3) - 0.45);
+    // smooth body: ridged noise here creased every wall into crumpled foil — real canyon walls are smooth
+    // masses cut by horizontal bedding (the terrace below), with only a little ridged break-up
+    const broken = 0.5 + 0.5 * this.n1.fbm(x * 0.012, z * 0.012, 3);
+    let nat = ty - steep * Math.pow(dd, 1.16) * (0.8 + 0.4 * broken);
+    // buttresses and alcoves along the flanks (broad), plus a faint ridged edge
+    nat += Math.min(dd, 30) * (0.10 * this.n2.fbm(x * 0.03, z * 0.03, 2) + 0.03 * (this.n1.ridged(x * 0.05, z * 0.05, 2) - 0.45));
     // valley floor
     // valley floor: local to this leg, falling away beyond ~60 m so distant legs never prop up the ground
     const floor = ty - p.depth + 18 * this.n2.fbm(x / 260, z / 260, 3) - 0.7 * Math.max(0, dd - 60);
     nat = smax(nat, floor, 10);
     // sandstone strata: flat benches, sheer risers
     const strata = smoothstep(4, 16, dd);
-    if (strata > 0) nat = lerp(nat, terrace(nat + 3 * this.n3.n(x / 90, z / 90), 6.5, 0.65), strata);
+    // bedding: sheer risers + benches (Entrada/Navajo sets of ~4-9 m), bed thickness wanders a little
+    if (strata > 0) {
+      const bed = 6.5 + 2.0 * this.n2.n(x / 300, z / 300);
+      nat = lerp(nat, terrace(nat + 2.5 * this.n3.n(x / 90, z / 90), bed, 0.85), strata);
+    }
 
     const shoulder = smoothstep(0, 1.6, dd);
     return { h: lerp(trailY, nat, shoulder), trail: 1 - smoothstep(0, 0.8, dd) };
@@ -110,11 +118,14 @@ const srgb = (r: number, g: number, b: number): [number, number, number] =>
 
 const C_DEEP = srgb(122, 52, 30);      // deep red sandstone
 const C_ORANGE = srgb(184, 96, 52);    // orange band
-const C_CREAM = srgb(214, 178, 132);   // pale cap-rock band
+const C_CREAM = srgb(188, 170, 146);   // bleached cap-rock band (iron leached out)
+/** mid-band rock colour; the shader multiplies by strata(y) / STRATA_MID */
+export const STRATA_MID: [number, number, number] = [(C_DEEP[0] + C_ORANGE[0]) / 2, (C_DEEP[1] + C_ORANGE[1]) / 2, (C_DEEP[2] + C_ORANGE[2]) / 2];
+export const STRATA_COLS = { deep: C_DEEP, orange: C_ORANGE, cream: C_CREAM };
 const C_VARNISH = srgb(70, 40, 30);    // desert varnish streaks
-const C_SAND = srgb(204, 140, 92);     // wind-blown sand
-const C_TRAIL = srgb(196, 146, 104);   // packed dust
-const C_RUT = srgb(150, 104, 76);      // worn line
+const C_SAND = srgb(180, 132, 98);     // red dune sand (linear ≈ .45,.24,.13)
+const C_TRAIL = srgb(160, 122, 96);    // packed dust (real trail dirt is darker than it looks)
+const C_RUT = srgb(124, 92, 72);       // worn line
 const C_SCRUB = srgb(96, 96, 66);      // sage/scrub patches
 
 /**
@@ -123,12 +134,10 @@ const C_SCRUB = srgb(96, 96, 66);      // sage/scrub patches
 export function terrainColor(t: Terrain, x: number, z: number, h: number, slope: number, trail: number, out: Float32Array, o: number) {
   const n = t.n3;
   // strata bands follow elevation, warped so they meander like real bedding planes
-  const warp = n.fbm(x / 160, z / 160, 2) * 2.0;
-  const band = 0.5 + 0.5 * Math.sin(h * 0.19 + warp);          // ~33 m strata
-  const band2 = 0.5 + 0.5 * Math.sin(h * 0.61 + warp * 1.5);   // ~10 m cap-rock bands
-  let r = lerp(C_DEEP[0], C_ORANGE[0], band), g = lerp(C_DEEP[1], C_ORANGE[1], band), b = lerp(C_DEEP[2], C_ORANGE[2], band);
-  const cream = smoothstep(0.82, 0.95, band2) * 0.7;
-  r = lerp(r, C_CREAM[0], cream); g = lerp(g, C_CREAM[1], cream); b = lerp(b, C_CREAM[2], cream);
+  // strata bands are coloured per PIXEL in the terrain shader (per-vertex bands alias into white shards on
+  // steep walls, where neighbouring vertices are metres apart in height); here: the neutral mid-band rock
+  let r = STRATA_MID[0], g = STRATA_MID[1], b = STRATA_MID[2];
+  void h;
 
   // varnish streaks on steep faces
   const steep = smoothstep(0.35, 0.8, slope);
@@ -150,4 +159,20 @@ export function terrainColor(t: Terrain, x: number, z: number, h: number, slope:
   // fine mottling
   const mott = 0.93 + 0.12 * (0.5 + 0.5 * n.n(x * 0.15, z * 0.15));
   out[o] = clamp(r * mott, 0, 1); out[o + 1] = clamp(g * mott, 0, 1); out[o + 2] = clamp(b * mott, 0, 1);
+}
+
+/**
+ * Texture-layer weights for a vertex: (trail, sand, ledge/strata, slickrock). Cliff is chosen in the shader
+ * from the pixel's slope. Same masks as the macro colour so photo detail and art direction agree.
+ */
+export function terrainMaterialWeights(t: Terrain, x: number, z: number, h: number, slope: number, trail: number, out: Float32Array, o: number) {
+  const n = t.n3;
+  const flat = 1 - smoothstep(0.08, 0.3, slope);
+  const sand = flat * smoothstep(-0.2, 0.5, n.fbm(x / 45, z / 45, 3)) * (1 - trail);
+  // ledges: broken strata benches on moderate slopes and where the cap-rock band outcrops
+  const warp = n.fbm(x / 160, z / 160, 2) * 2.0;
+  const band2 = 0.5 + 0.5 * Math.sin(h * 0.61 + warp * 1.5);
+  const ledge = Math.max(smoothstep(0.18, 0.45, slope), smoothstep(0.75, 0.92, band2) * 0.8) * (1 - trail) * (1 - sand);
+  const slick = Math.max(0, 1 - trail - sand - ledge);
+  out[o] = trail; out[o + 1] = sand; out[o + 2] = ledge; out[o + 3] = slick;
 }

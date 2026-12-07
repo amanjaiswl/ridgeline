@@ -1,6 +1,6 @@
 import { mulberry32 } from '../core/noise';
 import { Course } from './course';
-import { COURSE_R, Terrain, terrainColor } from './heightfield';
+import { COURSE_R, Terrain, terrainColor, terrainMaterialWeights } from './heightfield';
 
 export const CHUNK = 128; // chunk edge length (m)
 
@@ -19,6 +19,7 @@ export interface ChunkData {
   positions: Float32Array;           // (seg+1)² grid + skirt ring, local coords
   normals: Float32Array;
   colors: Float32Array;
+  mats: Float32Array;                // texture-layer weights (trail, sand, ledge, slickrock) per vertex
   indices: Uint32Array;
   gridVerts: number;                 // first (seg+1)² verts are the grid (for colliders)
   gridIndexCount: number;            // first indices are the grid triangles
@@ -65,6 +66,7 @@ export class ChunkBuilder {
     const positions = new Float32Array(nv * 3);
     const normals = new Float32Array(nv * 3);
     const colors = new Float32Array(nv * 3);
+    const mats = new Float32Array(nv * 4);
     const hAt = (i: number, j: number) => H[(j + 1) * W + (i + 1)];
     for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) {
       const v = j * g + i;
@@ -75,6 +77,7 @@ export class ChunkBuilder {
       normals[v * 3] = nx / l; normals[v * 3 + 1] = ny / l; normals[v * 3 + 2] = nz / l;
       const slope = 1 - ny / l;
       terrainColor(this.terrain, ox + i * step, oz + j * step, h, slope, T[(j + 1) * W + (i + 1)], colors, v * 3);
+      terrainMaterialWeights(this.terrain, ox + i * step, oz + j * step, h, slope, T[(j + 1) * W + (i + 1)], mats, v * 4);
     }
     // grid triangles
     const idx: number[] = [];
@@ -94,6 +97,7 @@ export class ChunkBuilder {
       const v = gridVerts + k;
       positions[v * 3] = positions[src * 3]; positions[v * 3 + 1] = positions[src * 3 + 1] - drop; positions[v * 3 + 2] = positions[src * 3 + 2];
       for (let c = 0; c < 3; c++) { normals[v * 3 + c] = normals[src * 3 + c]; colors[v * 3 + c] = colors[src * 3 + c]; }
+      for (let c = 0; c < 4; c++) mats[v * 4 + c] = mats[src * 4 + c];
     });
     for (let k = 0; k < border.length; k++) {
       const a = border[k], b = border[(k + 1) % border.length];
@@ -104,7 +108,7 @@ export class ChunkBuilder {
     const scatter = req.scatter ? this.scatter(ox, oz, step, seg, W, H, D, S) : { rocks: new Float32Array(0), scrub: new Float32Array(0), props: new Float32Array(0) };
     return {
       id: req.id, ix: req.ix, iz: req.iz, seg, ox, oz,
-      positions, normals, colors, indices: Uint32Array.from(idx), gridVerts, gridIndexCount, ...scatter,
+      positions, normals, colors, mats, indices: Uint32Array.from(idx), gridVerts, gridIndexCount, ...scatter,
     };
   }
 

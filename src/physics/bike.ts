@@ -169,7 +169,12 @@ export class Bike {
 
     // ---------- steering (lean-first) ----------
     // lean measured against gravity: + = leaning right
-    const leanNow = -Math.asin(clamp(this.right.y, -1, 1));
+    // roll about the (pitched) forward axis, from the vertical plane that contains it:
+    // asin(right.y) alone reads only cos(pitch) of the true lean on a steep landing
+    const uY = 1 - this.fwd.y * this.fwd.y; // worldUp ⊥ fwd = (−fwd.x·fwd.y, 1−fwd.y², −fwd.z·fwd.y)
+    const rU = -this.right.x * this.fwd.x * this.fwd.y + this.right.y * uY - this.right.z * this.fwd.z * this.fwd.y;
+    const upU = -this.up.x * this.fwd.x * this.fwd.y + this.up.y * uY - this.up.z * this.fwd.z * this.fwd.y;
+    const leanNow = -Math.atan2(rU, upU);
     this.lean = leanNow;
     const maxLean = P.maxLeanDeg * DEG * smoothstep(0.8, 7, v);
     const steerIn = Math.sign(inp.steer) * Math.pow(Math.abs(inp.steer), 1.4);
@@ -233,10 +238,12 @@ export class Bike {
         if (c > wheel.travel) { F += P.bumpStop * (c - wheel.travel) + 4000 * Math.max(0, wheel.compVel); wheel.bottomOut = c - wheel.travel; }
         // rider pushing into the bike while crouched (pump/preload) — internal, so only shifts load timing
         F = clamp(F, 0, P.maxWheelForce);
+        // the strut pushes along the bike's axis; the ground answers with the normal component of that.
+        // The force applied and the tyre's load must be the same number — grip is μ·(what the ground pushes)
         const cosT = Math.max(this.up.dot(hit.normal), 0.2);
         const Fz = F * cosT;
         wheel.load = Fz;
-        this.addForceAt(_v.copy(hit.normal).multiplyScalar(F), wheel.contact);
+        this.addForceAt(_v.copy(hit.normal).multiplyScalar(Fz), wheel.contact);
 
         // ---------- tyre ----------
         const r = _l.copy(wheel.contact).sub(this.pos);
@@ -253,7 +260,11 @@ export class Bike {
         let Fx = -mu.crr * Fz * sgn;
         let brakeIn = isFront ? inp.brakeF * P.brakeMaxF : inp.brakeR * P.brakeMaxR;
         if (P.brakeAssist < 1) {
-          brakeIn = Math.min(brakeIn, P.brakeAssist * mu.peak * Fz); // threshold braking
+          // cornering ABS: braking may only use the grip the tyre isn't already spending on cornering
+          // (friction circle), so braking mid-lean slows the bike instead of washing out the rear
+          const aPre = Math.atan2(vLat, Math.max(Math.abs(vLong), 1));
+          const fyNeed = Math.min(mu.peak * Fz * Math.abs(pacejka(aPre)), mu.peak * Fz);
+          brakeIn = Math.min(brakeIn, P.brakeAssist * Math.sqrt(Math.max((mu.peak * Fz) ** 2 - fyNeed * fyNeed, 0)));
           // feel for the rear going light: ease the front brake before it becomes an endo
           if (isFront) brakeIn *= clamp(this.rear.load / (0.18 * P.mass * G), 0, 1);
         }

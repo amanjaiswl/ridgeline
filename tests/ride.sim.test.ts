@@ -4,7 +4,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { writeFileSync } from 'node:fs';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { clamp } from '../src/core/math';
+import { clamp, smoothstep } from '../src/core/math';
 import { Race } from '../src/gameplay/race';
 import { Bike, emptyInput, GroundCast } from '../src/physics/bike';
 import { ChunkBuilder, CHUNK } from '../src/terrain/chunkBuilder';
@@ -51,7 +51,7 @@ describe.skipIf(!process.env.RIDE_SIM)('autopilot ride', () => {
     const inp = emptyInput();
     while (race.s < target && t < 600) {
       ensure(bike.pos.x, bike.pos.z);
-      // ---- autopilot: pure pursuit on the course line ----
+      // ---- autopilot: path tracking on the course line (pursuit target kept for the trace) ----
       // ~1.1 s ahead on technical trail, stretching further at landing/run-out speeds
       const look = clamp(bike.speed * 1.1 + Math.max(bike.speed - 14, 0) * 2.0, 6, 32);
       const sT = race.s + look;
@@ -61,10 +61,24 @@ describe.skipIf(!process.env.RIDE_SIM)('autopilot ride', () => {
       let err = want - have; while (err > Math.PI) err -= 2 * Math.PI; while (err < -Math.PI) err += 2 * Math.PI;
       // cascade like a rider: heading error → yaw rate → lean (tanφ = v·ω/g) → input
       const vNow = Math.max(bike.speed, 2);
-      const yawWant = clamp((2 * vNow * Math.sin(err)) / look, -1.2, 1.2); // pure pursuit arc to the target point
+      // path tracking on heading error e and cross-track offset y: yaw = ff − a·e − b·y gives
+      // s² + a·s + b·v = 0 (a = 2ζωn, b = ωn²/v); ff = the trail's own yaw rate ~0.4 s ahead
+      let dpsi = course.headingAt(race.s + 0.6 * vNow) - course.headingAt(race.s + 0.2 * vNow);
+      while (dpsi > Math.PI) dpsi -= 2 * Math.PI; while (dpsi < -Math.PI) dpsi += 2 * Math.PI;
+      const ff = dpsi / 0.4;
+      const hd = course.headingAt(race.s);
+      let eH = have - hd; while (eH > Math.PI) eH -= 2 * Math.PI; while (eH < -Math.PI) eH += 2 * Math.PI;
+      const off = (bike.pos.x - course.xAt(race.s)) * Math.cos(hd) + (bike.pos.z - course.zAt(race.s)) * Math.sin(hd);
+      // the bike's lean→yaw response lags ~0.35 s (and starts the wrong way: countersteer), so heading gain must
+      // drop with speed; tuned on a flat plane for no overshoot to capsize from 4 to 20 m/s
+      const wn = 1.2 - 0.35 * smoothstep(6, 16, vNow), zeta = 0.7;
+      const yawWant = clamp(ff - 2 * zeta * wn * Math.sin(eH) - ((wn * wn) / vNow) * clamp(off, -1.5, 1.5), -1.2, 1.2);
+      void err;
       const leanWant = Math.atan((vNow * yawWant) / 9.81);
       const maxLean = (52 * Math.PI) / 180;
-      inp.steer = clamp(leanWant / maxLean, -1, 1);
+      // undo the bike's input curve (steerIn = steer^1.4) so the lean we ask for is the lean we get
+      const r = clamp(leanWant / (maxLean * smoothstep(0.8, 7, vNow)), -1, 1);
+      inp.steer = Math.sign(r) * Math.pow(Math.abs(r), 1 / 1.4);
       // speed: corner-aware, governor handles jump windows
       // braking profile: every corner ahead caps the speed we may carry now (v² = vc² + 2·a·d)
       let vT = 13;
@@ -88,8 +102,8 @@ describe.skipIf(!process.env.RIDE_SIM)('autopilot ride', () => {
       const head = bike.toWorld(bike.headLocal); head.y += 1.5;
       const h = cast(head, new Vector3(0, -1, 0), 3.5);
       race.postStep(DT, h ? h.toi - 1.5 : 10);
-      if (process.env.RIDE_TRACE && race.s > Number(process.env.RIDE_TRACE) - Number(process.env.RIDE_SPAN ?? 30) && race.s < Number(process.env.RIDE_TRACE) + 3 && Math.round(t / DT) % (Number(process.env.RIDE_EVERY ?? 12)) === 0 && crashes <= 1)
-        log.push(`t=${t.toFixed(2)} s=${race.s.toFixed(1)} off=${(((bike.pos.x - course.xAt(race.s)) * Math.cos(course.headingAt(race.s)) + (bike.pos.z - course.zAt(race.s)) * Math.sin(course.headingAt(race.s)))).toFixed(2)} dy=${(bike.pos.y - course.yAt(race.s)).toFixed(2)} v=${bike.speed.toFixed(1)} vAng=${(Math.atan2(bike.vel.y, Math.hypot(bike.vel.x, bike.vel.z)) * 57.3).toFixed(1)} lean=${(bike.lean * 57.3).toFixed(1)} steerIn=${inp.steer.toFixed(2)} δ=${(bike.steerAngle * 57.3).toFixed(1)} gF=${+bike.front.grounded}${+bike.rear.grounded} cF=${bike.front.compression.toFixed(3)} cR=${bike.rear.compression.toFixed(3)} air=${bike.airTime.toFixed(2)} upY=${bike.up.y.toFixed(2)} yawRate=${bike.angVel.dot(bike.up).toFixed(2)} slipF=${(bike.front.slipAngle*57.3).toFixed(1)} slipR=${(bike.rear.slipAngle*57.3).toFixed(1)} state=${race.state}`);
+      if (process.env.RIDE_TRACE && race.s > Number(process.env.RIDE_TRACE) - Number(process.env.RIDE_SPAN ?? 30) && race.s < Number(process.env.RIDE_TRACE) + 3 && Math.round(t / DT) % (Number(process.env.RIDE_EVERY ?? 12)) === 0 && crashes <= Number(process.env.RIDE_TC ?? 1))
+        log.push(`t=${t.toFixed(2)} err=${(err * 57.3).toFixed(1)} want=${(want * 57.3).toFixed(1)} have=${(have * 57.3).toFixed(1)} crsHd=${(course.headingAt(race.s) * 57.3).toFixed(1)} s=${race.s.toFixed(1)} off=${(((bike.pos.x - course.xAt(race.s)) * Math.cos(course.headingAt(race.s)) + (bike.pos.z - course.zAt(race.s)) * Math.sin(course.headingAt(race.s)))).toFixed(2)} dy=${(bike.pos.y - course.yAt(race.s)).toFixed(2)} v=${bike.speed.toFixed(1)} vAng=${(Math.atan2(bike.vel.y, Math.hypot(bike.vel.x, bike.vel.z)) * 57.3).toFixed(1)} lean=${(bike.lean * 57.3).toFixed(1)} steerIn=${inp.steer.toFixed(2)} δ=${(bike.steerAngle * 57.3).toFixed(1)} gF=${+bike.front.grounded}${+bike.rear.grounded} cF=${bike.front.compression.toFixed(3)} cR=${bike.rear.compression.toFixed(3)} air=${bike.airTime.toFixed(2)} upY=${bike.up.y.toFixed(2)} yawRate=${bike.angVel.dot(bike.up).toFixed(2)} slipF=${(bike.front.slipAngle*57.3).toFixed(1)} slipR=${(bike.rear.slipAngle*57.3).toFixed(1)} L=${bike.front.load.toFixed(0)}/${bike.rear.load.toFixed(0)} state=${race.state}`);
       if (race.state === 'crashed' && race.crashTimer > 1.0) { crashes++; race.respawn(); if (crashes > 25) break; }
       if (race.state === 'finished') break;
       t += DT;
