@@ -52,7 +52,8 @@ describe.skipIf(!process.env.RIDE_SIM)('autopilot ride', () => {
     while (race.s < target && t < 600) {
       ensure(bike.pos.x, bike.pos.z);
       // ---- autopilot: pure pursuit on the course line ----
-      const look = clamp(bike.speed * 1.1, 6, 22);
+      // ~1.1 s ahead on technical trail, stretching further at landing/run-out speeds
+      const look = clamp(bike.speed * 1.1 + Math.max(bike.speed - 14, 0) * 2.0, 6, 32);
       const sT = race.s + look;
       const tx = course.xAt(sT) - bike.pos.x, tz = course.zAt(sT) - bike.pos.z;
       const want = Math.atan2(tx, -tz);
@@ -65,10 +66,15 @@ describe.skipIf(!process.env.RIDE_SIM)('autopilot ride', () => {
       const maxLean = (52 * Math.PI) / 180;
       inp.steer = clamp(leanWant / maxLean, -1, 1);
       // speed: corner-aware, governor handles jump windows
-      let k = 0; for (let a = 4; a <= 36; a += 4) k = Math.max(k, Math.abs(course.kappaAt(race.s + a)));
-      let vT = clamp(Math.sqrt(4.5 / Math.max(k, 1e-3)), 5, 13);
+      // braking profile: every corner ahead caps the speed we may carry now (v² = vc² + 2·a·d)
+      let vT = 13;
+      for (let a = 0; a <= 60; a += 2) {
+        const vc = Math.sqrt(4.0 / Math.max(Math.abs(course.kappaAt(race.s + a)), 1e-3));
+        vT = Math.min(vT, Math.sqrt(vc * vc + 2 * 3.0 * Math.max(a - 3, 0)));
+      }
+      vT = Math.max(vT, 4.5);
       const j = course.jumps.find(j => race.s > j.sLip - 90 && race.s < j.sLip + 2);
-      if (j) { const vl = (j.design.vMin * 1.03 + j.design.vMax * 0.96) / 2; vT = Math.sqrt(vl * vl + 2 * 9.81 * Math.max(course.yAt(j.sLip) - course.yAt(race.s), 0)); }
+      if (j) { const vl = j.design.vMin + 0.65 * (j.design.vMax - j.design.vMin); vT = Math.sqrt(vl * vl + 2 * 9.81 * Math.max(course.yAt(j.sLip) - course.yAt(race.s), 0)); }
       const v = bike.vel.dot(bike.fwd);
       inp.pedal = v < vT - 0.5 ? 1 : 0;
       const b = v > vT + 0.6 ? clamp((v - vT) * 0.35, 0, 1) : 0;

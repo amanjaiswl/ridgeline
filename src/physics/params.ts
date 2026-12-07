@@ -55,7 +55,7 @@ export const P = {
   airPitchAccel: 11, airYawAccel: 9, airRollAccel: 7,   // rad/s²
   airMaxRate: 7,                // rad/s (~400°/s flips)
   airAutoLevel: 1.6,            // roll self-levelling in the air (comfort)
-  airAlign: 5,                  // rad/s² per rad: keeps the bike parallel to its trajectory when not flipping (rider 'flying' the bike)
+  airAlign: 14,                  // rad/s² per rad: keeps the bike parallel to its trajectory when not flipping (rider 'flying' the bike)
   popSpeed: 2.2,                // m/s system CoM vertical from a full pop on flat (bunny hop ≈ 0.3 m)
   brakeHipShift: 0.14,          // m the rider shifts hips back under braking (raises OTB limit ≈0.55 g → ≈0.85 g)
   popPitch: 2.2,                // rad/s nose-up from pulling while popping

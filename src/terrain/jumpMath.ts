@@ -84,7 +84,7 @@ export interface JumpGeometry {
 export const LAND_DX = 0.05;
 /** The landing starts this far below the vMin path, so riders in the speed window touch down ≈1–2 m
  * past the knuckle with the whole wheelbase (1.27 m) over the landing. */
-export const KNUCKLE_DROP = 0.55;
+export const KNUCKLE_DROP = 0.8; // gaps (drops use 0.55: their void is a shelf, no edge to clip)
 
 /** Speed whose trajectory passes through (x, y) (relative to the lip). */
 export function speedThrough(x: number, y: number, theta: number): number {
@@ -112,7 +112,7 @@ export function designJump(d: JumpDesign, approachSlope: number, vPerpTarget = L
   // gap: the void is exactly the gap; drop: the landing starts close under the face (step-down), so even
   // riders rolling off slowly (rear wheel still on the lip) touch down on its shallow top
   const xLand = d.kind === 'gap' ? d.gap! : Math.max(1.2, distanceForDrop(d.dropH!, d.vMin, theta) * 0.4);
-  const yLand = trajY(xLand, d.vMin, theta) - KNUCKLE_DROP;
+  const yLand = trajY(xLand, d.vMin, theta) - (d.kind === 'gap' ? KNUCKLE_DROP : 0.55);
   const vLow = speedThrough(xLand, yLand, theta);
   const ys: number[] = [];
   let x = xLand, y = yLand, m = trajSlope(xLand, vLow, theta);
@@ -128,7 +128,13 @@ export function designJump(d: JumpDesign, approachSlope: number, vPerpTarget = L
     // gentle at the sweet spot (vMin), firmer toward vMax: keeps landings a sane length
     const u = Math.min(Math.max((v - vLow) / (d.vMax - vLow), 0), 1.2);
     const target = vPerpTarget + (LAND_VPERP_MAX - vPerpTarget) * u;
-    m = Math.max(Math.tan(alpha + Math.asin(Math.min(target / sp, 0.6))), MAX_LAND_SLOPE);
+    const want = Math.max(Math.tan(alpha + Math.asin(Math.min(target / sp, 0.6))), MAX_LAND_SLOPE);
+    // a rider already rolling on the landing (fastest case: vMax from the lip, plus the drop since)
+    // must stay planted: the surface may only steepen as fast as v²κ ≤ 0.6·g·cosβ allows
+    const ang = Math.atan(m);
+    const vRoll2 = d.vMax * d.vMax + 2 * G * Math.max(-y, 0);
+    const minAng = ang - (0.6 * G * Math.cos(ang) / vRoll2) * LAND_DX * Math.sqrt(1 + m * m);
+    m = Math.max(want, Math.tan(minAng));
     y += m * LAND_DX;
     x += LAND_DX;
   }

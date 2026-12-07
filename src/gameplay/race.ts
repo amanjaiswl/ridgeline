@@ -47,12 +47,17 @@ export class Race {
   spawnPose(s: number) {
     const c = this.course;
     const h = c.headingAt(s);
-    return { pos: new Vector3(c.xAt(s), c.yAt(s) + P.comHeight + 0.08, c.zAt(s)), heading: h };
+    const pitch = Math.atan(c.slopeAt(s));
+    // a speed the rider could actually hold through the next corners
+    let k = 0;
+    for (let a = 0; a <= 30; a += 3) k = Math.max(k, Math.abs(c.kappaAt(s + a)));
+    const speed = Math.min(7, Math.sqrt(3.5 / Math.max(k, 1e-3)));
+    return { pos: new Vector3(c.xAt(s), c.yAt(s) + (P.comHeight + 0.08) / Math.cos(pitch), c.zAt(s)), heading: h, pitch, speed };
   }
 
   restart() {
     const sp = this.spawnPose(this.course.startS);
-    this.bike.reset(sp.pos, sp.heading, 0);
+    this.bike.reset(sp.pos, sp.heading, 0, sp.pitch);
     this.s = this.course.startS;
     this.timeMs = 0; this.started = false; this.lastCheckpoint = -1; this.splits = [];
     this.state = 'riding'; this.crashTimer = 0; this.trickScore = 0; this.section = -1;
@@ -62,7 +67,7 @@ export class Race {
   respawn() {
     const s = this.lastCheckpoint >= 0 ? this.course.checkpoints[this.lastCheckpoint] : this.course.startS;
     const sp = this.spawnPose(s);
-    this.bike.reset(sp.pos, sp.heading, this.lastCheckpoint >= 0 ? 7 : 0);
+    this.bike.reset(sp.pos, sp.heading, this.lastCheckpoint >= 0 ? sp.speed : 0, sp.pitch);
     this.s = s;
     this.state = 'riding';
     this.crashTimer = 0;
@@ -81,7 +86,9 @@ export class Race {
       // pops on steep lips mostly set rotation; keep the designed trajectory honest
       if (toLip < 10) b.popScale = 0.3;
       if (this.assists.jumpSpeed && toLip < 70) {
-        const lo = j.design.vMin * 1.03, hi = j.design.vMax * 0.96;
+        // aim at the upper-middle of the window: real flights lose ~1 m to drag and early take-off
+        const win = j.design.vMax - j.design.vMin;
+        const lo = j.design.vMin + 0.45 * win, hi = j.design.vMax - 0.15 * win;
         // judge the speed the rider will have AT THE LIP (the kicker climb costs speed: v² − 2gΔy)
         const v0 = b.vel.dot(b.fwd);
         const v = Math.sqrt(Math.max(v0 * v0 - 2 * G * Math.max(this.course.yAt(j.sLip) - this.course.yAt(this.s), 0), 0));

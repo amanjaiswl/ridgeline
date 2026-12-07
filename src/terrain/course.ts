@@ -28,7 +28,7 @@ export const SECTIONS: SectionDef[] = [
   { name: 'The Chutes', length: 700, grade: 0.2, width: 4, exposure: 0.55, depth: 120, curv: 0.085, wiggle: 70, switchbacks: true, bank: 0.35, surface: Surface.Loose },
   { name: 'Fin Gaps', length: 800, grade: 0.11, width: 3.0, exposure: 1.0, depth: 140, curv: 0.008, wiggle: 100, surface: Surface.Slickrock },
   { name: 'The Cliff', length: 400, grade: 0.12, width: 5, exposure: 0.8, depth: 200, curv: 0.006, wiggle: 120, surface: Surface.Slickrock },
-  { name: 'Slickrock Flow', length: 700, grade: 0.09, width: 5, exposure: 0.35, depth: 60, curv: 0.02, wiggle: 55, rollers: { amp: 0.9, wavelength: 16 }, bank: 0.3, surface: Surface.Hardpack },
+  { name: 'Slickrock Flow', length: 700, grade: 0.09, width: 5, exposure: 0.35, depth: 60, curv: 0.02, wiggle: 55, rollers: { amp: 0.45, wavelength: 22 }, bank: 0.3, surface: Surface.Hardpack },
   { name: 'Kicker Line', length: 700, grade: 0.1, width: 6, exposure: 0.45, depth: 80, curv: 0.006, wiggle: 120, surface: Surface.Hardpack },
   { name: 'Canyon Run', length: 700, grade: 0.06, width: 6, exposure: 0.7, depth: 220, curv: 0.004, wiggle: 140, surface: Surface.Sand },
 ];
@@ -196,7 +196,8 @@ export class Course {
       const idx = Math.floor(local / period);
       const ph = local - idx * period;
       const dir = idx % 2 === 0 ? 1 : -1;
-      const inTurn = smoothstep(leg - 4, leg + 4, ph) * (1 - smoothstep(period - 4, period + 4, ph));
+      // ramp in and out entirely inside the period (ph wraps to 0 at the period boundary)
+      const inTurn = smoothstep(leg - 10, leg, ph) * (1 - smoothstep(period - 10, period, ph));
       k = dir * sec.curv * inTurn;
       const edge = smoothstep(this.sectionStart[i], this.sectionStart[i] + 20, s) *
         (1 - smoothstep(this.sectionStart[i] + sec.length - 30, this.sectionStart[i] + sec.length, s));

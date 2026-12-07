@@ -72,6 +72,7 @@ export class Bike {
   crouch = 0;
   leanCmd = 0;             // rate-limited lean target
   groundTime = 0;          // time since last touchdown
+  private flipInput = false; // rider has used pitch control during this flight
   private lastAir = 0;     // duration of the most recent airborne phase
   airTime = 0;
   grounded = false;
@@ -135,11 +136,14 @@ export class Bike {
   }
 
   /** Teleport (respawn). */
-  reset(pos: Vector3, heading: number, speed: number) {
-    _q.setFromAxisAngle(new Vector3(0, 1, 0), -heading);
+  /** pitch: trail slope angle (rad, negative = downhill) so the bike starts parallel to the ground */
+  reset(pos: Vector3, heading: number, speed: number, pitch = 0) {
+    _q.setFromAxisAngle(new Vector3(0, 1, 0), -heading)
+      .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), pitch));
     this.body.setTranslation({ x: pos.x, y: pos.y, z: pos.z }, true);
     this.body.setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }, true);
-    const dir = new Vector3(Math.sin(heading), 0, -Math.cos(heading)).multiplyScalar(speed);
+    const cp = Math.cos(pitch);
+    const dir = new Vector3(Math.sin(heading) * cp, Math.sin(pitch), -Math.cos(heading) * cp).multiplyScalar(speed);
     this.body.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.airTime = 0; this.airRot.set(0, 0, 0); this.lastLanding = null; this.leanCmd = 0; this.steerAngle = 0; this.groundTime = 1;
@@ -176,7 +180,9 @@ export class Bike {
     const leanRate = this.angVel.dot(this.fwd);
     // balance by steering: choose the lateral acceleration that drives lean → target
     const err = leanNow - leanTarget;
-    const aLat = G * Math.tan(leanTarget) + G * (1 + P.steerKp) * err + P.steerKd * leanRate;
+    // on a slope only the gravity component perpendicular to the (pitched) roll axis tips the bike
+    const gEff = G * Math.sqrt(Math.max(1 - this.fwd.y * this.fwd.y, 0.25));
+    const aLat = gEff * Math.tan(leanTarget) + gEff * (1 + P.steerKp) * err + P.steerKd * leanRate;
     let delta = Math.atan((P.wheelbase * aLat) / Math.max(vlong * vlong, 9));
     // walking pace: steer directly
     delta = lerp(steerIn * P.maxSteerLowSpeed, delta, smoothstep(1.5, 4, v));
@@ -298,6 +304,7 @@ export class Bike {
     if (this.grounded) {
       avgN.normalize();
       // ---------- low-speed balance assist (nobody balances at walking pace in a game) ----------
+      // invisible balance assist: full at walking pace, 15% at speed
       const assist = 1 - smoothstep(2.5, 6, v) * 0.85;
       const acc = clamp(P.leanKp * (leanTarget - leanNow) - P.leanKd * leanRate, -P.maxLeanAccel, P.maxLeanAccel) * assist;
       // scaled by the roll inertia about the contact line (I + m·h²): must out-muscle gravity's m·g·h·φ
@@ -337,6 +344,7 @@ export class Bike {
         this.lastLanding = { vPerp, angleOff, yawOff, noseDown, roll, airTime: this.airTime, speed: v };
       }
       if (this.airTime > 0) this.lastAir = this.airTime;
+      this.flipInput = false;
       this.airTime = 0;
       this.airRot.set(0, 0, 0);
       this.groundTime += dt;
@@ -348,10 +356,14 @@ export class Bike {
       const pitchRate = w.dot(this.right), yawRate = w.dot(this.up), rollRate = w.dot(this.fwd);
       let tp = (inp.pitch * P.airPitchAccel - (inp.pitch !== 0 ? Math.abs(inp.pitch) * P.airPitchAccel / P.airMaxRate : 0.25) * pitchRate) * P.inertiaPitch;
       // no flip input: the rider flies the bike parallel to its trajectory (nose-dive prevention)
-      if (inp.pitch === 0 && v > 3 && Math.abs(this.airRot.x) < 0.6) {
+      if (inp.pitch !== 0) this.flipInput = true;
+      if (!this.flipInput && v > 3) {
         const vDir = _l.copy(this.vel).normalize();
-        const pitchErr = Math.asin(clamp(this.fwd.y, -1, 1)) - Math.asin(clamp(vDir.y, -1, 1)); // + = nose above path
-        tp += (-P.airAlign * pitchErr - 2.0 * pitchRate) * P.inertiaPitch;
+        const pathAng = Math.asin(clamp(vDir.y, -1, 1));
+        const pitchErr = Math.asin(clamp(this.fwd.y, -1, 1)) - pathAng; // + = nose above path
+        // the path itself curves down at g·cosα / v: track that rate (feed-forward) so the bike doesn't lag it
+        const pathRate = (-G * Math.cos(pathAng)) / v;
+        tp += (-P.airAlign * pitchErr + 6.0 * (pathRate - pitchRate) + 0.25 * pitchRate) * P.inertiaPitch;
       }
       const ty = (inp.yaw * P.airYawAccel - (inp.yaw !== 0 ? Math.abs(inp.yaw) * P.airYawAccel / P.airMaxRate : 0.4) * yawRate) * P.inertiaYaw;
       let tr = (inp.roll * P.airRollAccel - (inp.roll !== 0 ? Math.abs(inp.roll) * P.airRollAccel / P.airMaxRate : 0.8) * rollRate) * P.inertiaRoll;
