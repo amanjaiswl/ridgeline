@@ -98,7 +98,10 @@ describe('bike physics', () => {
     const z0 = bike.pos.z;
     const inp = emptyInput(); inp.brakeF = 0.55; inp.brakeR = 1;
     let stopped = false;
-    run(6, inp, () => { if (!stopped && bike.speed < 0.3) stopped = true; });
+    const tr: string[] = [];
+    let k = 0;
+    run(6, inp, () => { if (!stopped && bike.speed < 0.3) stopped = true; if (k++ % 24 === 0) tr.push(`v=${bike.speed.toFixed(1)} lean=${(bike.lean*57.3).toFixed(1)} upY=${bike.up.y.toFixed(2)} fwdY=${bike.fwd.y.toFixed(2)} δ=${(bike.steerAngle*57.3).toFixed(1)} gF=${+bike.front.grounded}${+bike.rear.grounded} skidF=${bike.front.skid.toFixed(1)} skidR=${bike.rear.skid.toFixed(1)}`); });
+    if (bike.up.y < 0.9) console.log(tr.join('\n'));
     const dist = Math.abs(bike.pos.z - z0);
     expect(stopped).toBe(true);
     expect(dist).toBeGreaterThan(9);

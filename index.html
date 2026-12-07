@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ridgeline — freeride descent</title>
+  <meta name="description" content="A first-person freeride mountain-bike descent down 5 km of exposed red-rock ridges. Real physics, in your browser." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/src/ui/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="hud-time">0:00.0</div>
+    <div id="hud-speed"><span id="hud-kmh">0</span><small>km/h</small></div>
+    <div id="hud-progress"><div id="hud-bar"></div></div>
+    <div id="toasts"></div>
+    <div id="section-title"></div>
+    <div id="center-dot" class="hidden"></div>
+  </div>
+
+  <div id="menu" class="overlay">
+    <div class="panel">
+      <h1>RIDGELINE</h1>
+      <p class="tag">5 km · 1 km vertical · exposed red-rock ridges · one line to the canyon floor</p>
+      <div id="loading">Carving the mountain… <span id="load-pct">0%</span></div>
+      <button id="ride" disabled>RIDE</button>
+      <div class="controls">
+        <div><b>W</b> pedal · <b>S</b> brake · <b>A / D</b> lean &amp; steer</div>
+        <div><b>Space</b> hold to compress, release to pop · <b>Shift</b> tuck</div>
+        <div>In the air: <b>↓</b> backflip · <b>↑</b> frontflip · <b>← →</b> spin · <b>Q / E</b> roll</div>
+        <div><b>R</b> back to checkpoint · <b>Backspace</b> restart · <b>Esc</b> pause · <b>G</b> tuning</div>
+        <div class="pad">Gamepad: LS lean · RT pedal · LT brake · A pop · RS tricks · B checkpoint</div>
+      </div>
+      <p class="fine">Headphones recommended. Comfort settings in the pause menu.</p>
+    </div>
+  </div>
+
+  <div id="pause" class="overlay hidden">
+    <div class="panel">
+      <h2>Paused</h2>
+      <label>Field of view <input id="opt-fov" type="range" min="70" max="105" value="86" /></label>
+      <label>Camera shake <input id="opt-shake" type="range" min="0" max="100" value="100" /></label>
+      <label>Lens distortion <input id="opt-distort" type="range" min="0" max="50" value="32" /></label>
+      <label>Speed blur <input id="opt-blur" type="range" min="0" max="100" value="100" /></label>
+      <label>Volume <input id="opt-vol" type="range" min="0" max="100" value="80" /></label>
+      <label class="check"><input id="opt-horizon" type="checkbox" /> Lock horizon (comfort)</label>
+      <label class="check"><input id="opt-dot" type="checkbox" /> Centre dot (comfort)</label>
+      <label class="check"><input id="opt-assist" type="checkbox" checked /> Jump speed assist</label>
+      <button id="resume">Resume</button>
+    </div>
+  </div>
+
+  <div id="finish" class="overlay hidden">
+    <div class="panel">
+      <h2>Canyon floor</h2>
+      <div id="finish-time" class="big"></div>
+      <div id="finish-best"></div>
+      <div id="finish-tricks"></div>
+      <button id="again">Ride again</button>
+    </div>
+  </div>
+
+  <div id="crash" class="hidden"><div id="crash-reason"></div><div class="hint">R / B — back to checkpoint</div></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

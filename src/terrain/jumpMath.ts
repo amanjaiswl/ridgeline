@@ -16,6 +16,12 @@ export function trajSlope(x: number, v: number, theta: number): number {
   return Math.tan(theta) - (G * x) / (v * v * c * c);
 }
 
+/** Minimum lip speed to clear a gap of length x landing h metres below the lip (h > 0 = lower). */
+export function minSpeedForGap(x: number, thetaDeg: number, h = 1.0): number {
+  const th = (thetaDeg * Math.PI) / 180, c = Math.cos(th);
+  return Math.sqrt((G * x * x) / (2 * c * c * (x * Math.tan(th) + h)));
+}
+
 /** Horizontal distance at which the trajectory has dropped H metres below the lip. */
 export function distanceForDrop(H: number, v: number, theta: number): number {
   const c = Math.cos(theta);
@@ -76,9 +82,9 @@ export interface JumpGeometry {
 }
 
 export const LAND_DX = 0.05;
-/** Target impact velocity normal to the landing (m/s) — "equivalent fall height" ≈ v²/2g ≈ 7 cm. */
-export const LAND_VPERP = 1.2;
-export const LAND_VPERP_MAX = 2.8;
+/** The landing starts this far below the vMin path, so riders in the speed window touch down ≈1–2 m
+ * past the knuckle with the whole wheelbase (1.27 m) over the landing. */
+export const KNUCKLE_DROP = 0.55;
 
 /** Speed whose trajectory passes through (x, y) (relative to the lip). */
 export function speedThrough(x: number, y: number, theta: number): number {
@@ -86,6 +92,12 @@ export function speedThrough(x: number, y: number, theta: number): number {
   const denom = 2 * c * c * (x * Math.tan(theta) - y);
   return denom > 0 ? Math.sqrt((G * x * x) / denom) : Infinity;
 }
+
+/** Target impact velocity normal to the landing (m/s) — "equivalent fall height" ≈ v²/2g ≈ 7 cm. */
+export const LAND_VPERP = 1.2;
+export const LAND_VPERP_MAX = 2.8;
+/** Landings never get steeper than this (big built freeride landings top out ≈ 40–45°). */
+export const MAX_LAND_SLOPE = -Math.tan((42 * Math.PI) / 180);
 
 /**
  * Landing shaped so that every speed in [vMin, vMax] touches down with v⊥ ≈ LAND_VPERP:
@@ -97,11 +109,14 @@ export function designJump(d: JumpDesign, approachSlope: number, vPerpTarget = L
   const kickerLen = d.kind === 'gap' ? 4.5 : 3.0;
   const m1 = Math.tan(theta);
   const yLip = ((approachSlope + m1) / 2) * kickerLen;
-  const xLand = d.kind === 'gap' ? d.gap! : distanceForDrop(d.dropH!, d.vMin, theta);
-  const yLand = trajY(xLand, d.vMin, theta);
+  // gap: the void is exactly the gap; drop: the landing starts close under the face (step-down), so even
+  // riders rolling off slowly (rear wheel still on the lip) touch down on its shallow top
+  const xLand = d.kind === 'gap' ? d.gap! : Math.max(1.2, distanceForDrop(d.dropH!, d.vMin, theta) * 0.4);
+  const yLand = trajY(xLand, d.vMin, theta) - KNUCKLE_DROP;
+  const vLow = speedThrough(xLand, yLand, theta);
   const ys: number[] = [];
-  let x = xLand, y = yLand, m = trajSlope(xLand, d.vMin, theta);
-  const vEnd = d.vMax * 1.08;
+  let x = xLand, y = yLand, m = trajSlope(xLand, vLow, theta);
+  const vEnd = d.vMax * 1.06;
   for (let k = 0; k < 20000; k++) {
     ys.push(y);
     const v = speedThrough(x, y, theta);
@@ -111,17 +126,20 @@ export function designJump(d: JumpDesign, approachSlope: number, vPerpTarget = L
     const sp = Math.hypot(vx, vy);
     const alpha = Math.atan2(vy, vx);
     // gentle at the sweet spot (vMin), firmer toward vMax: keeps landings a sane length
-    const u = Math.min(Math.max((v - d.vMin) / (d.vMax - d.vMin), 0), 1.2);
+    const u = Math.min(Math.max((v - vLow) / (d.vMax - vLow), 0), 1.2);
     const target = vPerpTarget + (LAND_VPERP_MAX - vPerpTarget) * u;
-    m = Math.tan(alpha + Math.asin(Math.min(target / sp, 0.6)));
+    m = Math.max(Math.tan(alpha + Math.asin(Math.min(target / sp, 0.6))), MAX_LAND_SLOPE);
     y += m * LAND_DX;
     x += LAND_DX;
   }
-  // straight extension for overshoot
-  for (let k = 0; k < 6 / LAND_DX; k++) { y += m * LAND_DX; ys.push(y); }
+  // short straight extension (rear wheel of an overshooting rider), then straight into the run-out
+  for (let k = 0; k < 1.5 / LAND_DX; k++) { y += m * LAND_DX; ys.push(y); }
   const landing = Float32Array.from(ys);
   const landLen = (landing.length - 1) * LAND_DX;
-  const runoutLen = 16;
+  // concave run-out back to trail grade: path curvature κ ≈ Δangle/len, keep v²κ ≲ 1 g at exit speed
+  const vExit = Math.sqrt(d.vMax * d.vMax + 2 * G * Math.max(-y, 0)) * 0.9;
+  const dAng = Math.abs(Math.atan(m) - Math.atan(approachSlope));
+  const runoutLen = Math.min(Math.max((dAng * vExit * vExit) / G, 12), 60);
   return { kind: d.kind, theta, kickerLen, yLip, xLand, yLand, landing, landSlope: m, landLen, runoutLen, totalLen: kickerLen + xLand + landLen + runoutLen };
 }
 

@@ -1,6 +1,6 @@
 import { Noise2D } from '../core/noise';
 import { clamp, smoothstep } from '../core/math';
-import { designJump, JumpDesign, JumpGeometry, landingY } from './jumpMath';
+import { designJump, JumpDesign, JumpGeometry, landingY, minSpeedForGap } from './jumpMath';
 
 /** Horizontal resolution of the course line (m). */
 export const DS = 0.25;
@@ -33,19 +33,23 @@ export const SECTIONS: SectionDef[] = [
   { name: 'Canyon Run', length: 700, grade: 0.06, width: 6, exposure: 0.7, depth: 220, curv: 0.004, wiggle: 140, surface: Surface.Sand },
 ];
 
-// Speed windows are narrow (~12%) like real freeride lines; an invisible approach
-// governor nudges riders into the window (see physics/assists).
+// Gap speeds come from ballistics (clear the gap landing ~1 m below the lip). Windows are narrow
+// (~9%) like real freeride lines; an invisible approach governor nudges riders into the window.
+const gap = (lipS: number, length: number, angleDeg: number, win = 1.09): JumpDesign => {
+  const vMin = minSpeedForGap(length, angleDeg, 1.0) * 1.02;
+  return { kind: 'gap', lipS, angleDeg, gap: length, vMin, vMax: vMin * win };
+};
 export const JUMPS: JumpDesign[] = [
-  { kind: 'drop', lipS: 560, angleDeg: 0, vMin: 7, vMax: 8.2, dropH: 1.5 },
-  { kind: 'gap', lipS: 960, angleDeg: 22, vMin: 9, vMax: 10.2, gap: 7 },
-  { kind: 'gap', lipS: 1950, angleDeg: 26, vMin: 10.5, vMax: 11.8, gap: 10 },
-  { kind: 'gap', lipS: 2180, angleDeg: 30, vMin: 11.5, vMax: 12.9, gap: 13 },
-  { kind: 'gap', lipS: 2420, angleDeg: 28, vMin: 11, vMax: 12.3, gap: 11 },
-  { kind: 'drop', lipS: 2800, angleDeg: -3, vMin: 10, vMax: 11.2, dropH: 7 },
-  { kind: 'gap', lipS: 3800, angleDeg: 32, vMin: 11.5, vMax: 12.9, gap: 12 },
-  { kind: 'gap', lipS: 4020, angleDeg: 34, vMin: 12.5, vMax: 14, gap: 14 },
-  { kind: 'gap', lipS: 4240, angleDeg: 36, vMin: 13, vMax: 14.6, gap: 16 },
-  { kind: 'gap', lipS: 4680, angleDeg: 38, vMin: 14.5, vMax: 16.2, gap: 22 },
+  { kind: 'drop', lipS: 560, angleDeg: 0, vMin: 7, vMax: 7.8, dropH: 1.5 },
+  gap(960, 7, 18),
+  gap(1950, 10, 22),
+  gap(2180, 13, 24),
+  gap(2420, 11, 22),
+  { kind: 'drop', lipS: 2800, angleDeg: -3, vMin: 10, vMax: 10.9, dropH: 6 },
+  gap(3800, 12, 26, 1.07),
+  gap(4020, 14, 28, 1.06),
+  gap(4240, 16, 28, 1.06),
+  gap(4680, 22, 30, 1.05),
 ];
 
 export interface PlacedJump {
@@ -357,6 +361,6 @@ export function jumpProfile(t: number, g: JumpGeometry, m0: number, mExit: numbe
 }
 
 function voidDepth(g: JumpGeometry): number {
-  // gap: a chasm well below both lip and landing; drop: a pit below the landing start
-  return g.kind === 'gap' ? Math.min(g.yLand, 0) - 28 : g.yLand - 1.5;
+  // gap: a chasm well below both lip and landing; drop: a face straight down to a shelf level with the landing start
+  return g.kind === 'gap' ? Math.min(g.yLand, 0) - 28 : g.yLand;
 }

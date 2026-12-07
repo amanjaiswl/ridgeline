@@ -39,10 +39,13 @@ export interface WheelState {
   bottomOut: number;        // impulse-ish indicator for audio/feel
 }
 
-export interface LandingEvent { vPerp: number; angleOff: number; noseDown: number; airTime: number; speed: number; }
+export interface LandingEvent { vPerp: number; angleOff: number; yawOff: number; noseDown: number; roll: number; airTime: number; speed: number; }
 
 const _v = new Vector3(), _w = new Vector3(), _p = new Vector3(), _f = new Vector3(), _l = new Vector3(), _n = new Vector3();
 const _q = new Quaternion();
+const _s = new Vector3();
+/** fore/aft ground samples under each wheel (m) — approximates the tyre circle */
+const WHEEL_SAMPLES = [-0.18, 0, 0.18];
 
 /**
  * Bike + rider as one rigid body (rider 2-body model lands in step 4) with two ray-cast
@@ -67,6 +70,9 @@ export class Bike {
   steerAngle = 0;
   lean = 0;
   crouch = 0;
+  leanCmd = 0;             // rate-limited lean target
+  groundTime = 0;          // time since last touchdown
+  private lastAir = 0;     // duration of the most recent airborne phase
   airTime = 0;
   grounded = false;
   surface: Surface = Surface.Hardpack;
@@ -136,7 +142,7 @@ export class Bike {
     const dir = new Vector3(Math.sin(heading), 0, -Math.cos(heading)).multiplyScalar(speed);
     this.body.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    this.airTime = 0; this.airRot.set(0, 0, 0); this.lastLanding = null;
+    this.airTime = 0; this.airRot.set(0, 0, 0); this.lastLanding = null; this.leanCmd = 0; this.steerAngle = 0; this.groundTime = 1;
     this.front.compression = this.rear.compression = 0;
     this.readState();
   }
@@ -163,15 +169,24 @@ export class Bike {
     this.lean = leanNow;
     const maxLean = P.maxLeanDeg * DEG * smoothstep(0.8, 7, v);
     const steerIn = Math.sign(inp.steer) * Math.pow(Math.abs(inp.steer), 1.4);
-    const leanTarget = steerIn * maxLean;
+    const leanWanted = steerIn * maxLean;
+    this.leanCmd += clamp(leanWanted - this.leanCmd, -P.maxLeanRate * dt, P.maxLeanRate * dt);
+    const leanTarget = this.leanCmd;
     const vlong = Math.max(this.vel.dot(this.fwd), 0.1);
-    // steady-turn steer for current lean: δ = atan(L·g·tanφ / v²)
-    let delta = Math.atan((P.wheelbase * G * Math.tan(leanNow)) / Math.max(vlong * vlong, 4));
-    delta += -P.counterSteer * (leanTarget - leanNow) * smoothstep(3, 6, v);   // countersteer to initiate
-    // low speed: direct steering
-    delta = lerp(steerIn * P.maxSteerLowSpeed, delta, smoothstep(2, 5, v));
-    const lock = lerp(P.maxSteerLowSpeed, P.maxSteerHighSpeed, smoothstep(3, 22, v));
-    this.steerAngle = clamp(delta, -lock, lock);
+    const leanRate = this.angVel.dot(this.fwd);
+    // balance by steering: choose the lateral acceleration that drives lean → target
+    const err = leanNow - leanTarget;
+    const aLat = G * Math.tan(leanTarget) + G * (1 + P.steerKp) * err + P.steerKd * leanRate;
+    let delta = Math.atan((P.wheelbase * aLat) / Math.max(vlong * vlong, 9));
+    // walking pace: steer directly
+    delta = lerp(steerIn * P.maxSteerLowSpeed, delta, smoothstep(1.5, 4, v));
+    const lock = lerp(P.maxSteerLowSpeed, P.maxSteerHighSpeed, smoothstep(4, 22, v));
+    // in the air the rider straightens the bars; just after touchdown the controller eases back in
+    const settle = this.lastAir > 0.25 ? smoothstep(0, 0.25, this.groundTime) : 1;
+    if (!this.wasGrounded && this.airTime > 0.1) delta = 0;
+    delta *= settle;
+    const want = clamp(delta, -lock, lock);
+    this.steerAngle += clamp(want - this.steerAngle, -P.maxSteerRate * dt, P.maxSteerRate * dt);
 
     // ---------- crouch / pop ----------
     this.crouch = clamp(this.crouch + (inp.crouch ? dt / 0.3 : -dt / 0.12), 0, 1);
@@ -185,16 +200,23 @@ export class Bike {
       const isFront = wheel === this.front;
       const A = _p.copy(wheel.attach).applyQuaternion(this.quat).add(this.pos);
       const maxLen = wheel.travel + P.wheelRadius;
-      const hit = this.cast(A, down, maxLen + 0.3);
+      // the wheel is a circle, not a point: sample the ground at the contact and +-18 cm fore/aft;
+      // the rim there sits `lift` higher, so a 29" wheel bridges small rocks instead of skipping
+      let hit: GroundHit | null = null, c = -Infinity, hitOff = 0;
+      for (const o of WHEEL_SAMPLES) {
+        const lift = P.wheelRadius - Math.sqrt(P.wheelRadius * P.wheelRadius - o * o);
+        const h = this.cast(_s.copy(A).addScaledVector(this.fwd, o), down, maxLen + 0.3);
+        if (h && maxLen - lift - h.toi > c) { c = maxLen - lift - h.toi; hit = h; hitOff = o; }
+      }
       const prevC = wheel.compression;
       wheel.bottomOut = 0;
-      if (hit && hit.toi < maxLen) {
-        const c = maxLen - hit.toi;                // compression (can exceed travel = bottomed)
+      if (hit && c > 0) {
+        // c = compression (can exceed travel = bottomed)
         wheel.compression = c;
-        wheel.compVel = (c - prevC) / dt;
+        wheel.compVel = clamp((c - prevC) / dt, -8, 8);
         wheel.grounded = true;
         wheel.normal.copy(hit.normal);
-        wheel.contact.copy(A).addScaledVector(down, hit.toi);
+        wheel.contact.copy(A).addScaledVector(this.fwd, hitOff).addScaledVector(down, hit.toi);
         groundedCount++;
         avgN.add(hit.normal);
 
@@ -204,7 +226,7 @@ export class Bike {
         F += wheel.compVel > 0 ? wheel.cComp * wheel.compVel : wheel.cReb * wheel.compVel;
         if (c > wheel.travel) { F += P.bumpStop * (c - wheel.travel) + 4000 * Math.max(0, wheel.compVel); wheel.bottomOut = c - wheel.travel; }
         // rider pushing into the bike while crouched (pump/preload) — internal, so only shifts load timing
-        F = Math.max(0, F);
+        F = clamp(F, 0, P.maxWheelForce);
         const cosT = Math.max(this.up.dot(hit.normal), 0.2);
         const Fz = F * cosT;
         wheel.load = Fz;
@@ -223,10 +245,15 @@ export class Bike {
         // longitudinal
         const sgn = clamp(vLong / 0.4, -1, 1);
         let Fx = -mu.crr * Fz * sgn;
-        const brakeIn = isFront ? inp.brakeF * P.brakeMaxF : inp.brakeR * P.brakeMaxR;
+        let brakeIn = isFront ? inp.brakeF * P.brakeMaxF : inp.brakeR * P.brakeMaxR;
+        if (P.brakeAssist < 1) {
+          brakeIn = Math.min(brakeIn, P.brakeAssist * mu.peak * Fz); // threshold braking
+          // feel for the rear going light: ease the front brake before it becomes an endo
+          if (isFront) brakeIn *= clamp(this.rear.load / (0.18 * P.mass * G), 0, 1);
+        }
         let locked = false;
         if (brakeIn > 0) {
-          if (brakeIn > mu.peak * Fz) { locked = true; Fx += -mu.slide * Fz * sgn; }
+          if (brakeIn > mu.peak * Fz) locked = true;
           else Fx += -brakeIn * sgn;
         }
         if (!isFront && inp.pedal > 0 && vLong > -0.5) {
@@ -245,6 +272,13 @@ export class Bike {
         const latMax = Math.sqrt(Math.max(Fmax * Fmax - Fx * Fx, 0));
         if (Math.abs(Fy) > latMax) Fy = Math.sign(Fy) * latMax;
         wheel.skid = locked ? 1 : smoothstep(0.12, 0.3, Math.abs(alpha)) * smoothstep(1, 4, Math.abs(vLong));
+        if (locked) {
+          // a skidding tyre: sliding friction opposes the whole slip velocity (keeps lateral resistance)
+          const vs = Math.hypot(vLong, vLat);
+          const k = mu.slide * Fz / Math.max(vs, 0.3);
+          Fx = -mu.crr * Fz * sgn - vLong * k;
+          Fy = -vLat * k;
+        }
         const Ft = _v.copy(f).multiplyScalar(Fx).addScaledVector(lat, Fy);
         this.addForceAt(Ft, wheel.contact);
         wheel.spin += (locked ? 0 : vLong / P.wheelRadius) * dt;
@@ -263,9 +297,11 @@ export class Bike {
 
     if (this.grounded) {
       avgN.normalize();
-      // ---------- balance assist: PD on lean (rider's invisible body English) ----------
-      const leanRate = this.angVel.dot(this.fwd);
-      const tau = (P.leanKp * (leanTarget - leanNow) - P.leanKd * leanRate) * I * (groundedCount / 2);
+      // ---------- low-speed balance assist (nobody balances at walking pace in a game) ----------
+      const assist = 1 - smoothstep(2.5, 6, v) * 0.85;
+      const acc = clamp(P.leanKp * (leanTarget - leanNow) - P.leanKd * leanRate, -P.maxLeanAccel, P.maxLeanAccel) * assist;
+      // scaled by the roll inertia about the contact line (I + m·h²): must out-muscle gravity's m·g·h·φ
+      const tau = acc * (I + P.mass * P.comHeight * P.comHeight) * (groundedCount / 2);
       this.addTorque(_v.copy(this.fwd).multiplyScalar(tau));
 
       // rider shifts hips back/down under braking: CoM moves rearward → nose-up moment
@@ -292,16 +328,31 @@ export class Bike {
         const vPerp = -this.vel.dot(avgN);
         const angleOff = Math.acos(clamp(this.up.dot(avgN), -1, 1));
         const noseDown = Math.asin(clamp(-this.fwd.dot(avgN), -1, 1));
-        this.lastLanding = { vPerp, angleOff, noseDown, airTime: this.airTime, speed: v };
+        // heading vs travel direction, both projected on the ground plane
+        const fp = _f.copy(this.fwd).addScaledVector(avgN, -this.fwd.dot(avgN));
+        const vp = _l.copy(this.vel).addScaledVector(avgN, -this.vel.dot(avgN));
+        const yawOff = fp.lengthSq() > 1e-4 && vp.lengthSq() > 1 ? fp.angleTo(vp) : 0;
+        // roll relative to the ground normal about the bike's forward axis
+        const roll = Math.asin(clamp(this.right.dot(avgN), -1, 1));
+        this.lastLanding = { vPerp, angleOff, yawOff, noseDown, roll, airTime: this.airTime, speed: v };
       }
+      if (this.airTime > 0) this.lastAir = this.airTime;
       this.airTime = 0;
       this.airRot.set(0, 0, 0);
+      this.groundTime += dt;
     } else {
+      this.groundTime = 0;
       this.airTime += dt;
       // ---------- air control ----------
       const w = this.angVel;
       const pitchRate = w.dot(this.right), yawRate = w.dot(this.up), rollRate = w.dot(this.fwd);
-      const tp = (inp.pitch * P.airPitchAccel - (inp.pitch !== 0 ? Math.abs(inp.pitch) * P.airPitchAccel / P.airMaxRate : 0.25) * pitchRate) * P.inertiaPitch;
+      let tp = (inp.pitch * P.airPitchAccel - (inp.pitch !== 0 ? Math.abs(inp.pitch) * P.airPitchAccel / P.airMaxRate : 0.25) * pitchRate) * P.inertiaPitch;
+      // no flip input: the rider flies the bike parallel to its trajectory (nose-dive prevention)
+      if (inp.pitch === 0 && v > 3 && Math.abs(this.airRot.x) < 0.6) {
+        const vDir = _l.copy(this.vel).normalize();
+        const pitchErr = Math.asin(clamp(this.fwd.y, -1, 1)) - Math.asin(clamp(vDir.y, -1, 1)); // + = nose above path
+        tp += (-P.airAlign * pitchErr - 2.0 * pitchRate) * P.inertiaPitch;
+      }
       const ty = (inp.yaw * P.airYawAccel - (inp.yaw !== 0 ? Math.abs(inp.yaw) * P.airYawAccel / P.airMaxRate : 0.4) * yawRate) * P.inertiaYaw;
       let tr = (inp.roll * P.airRollAccel - (inp.roll !== 0 ? Math.abs(inp.roll) * P.airRollAccel / P.airMaxRate : 0.8) * rollRate) * P.inertiaRoll;
       if (inp.roll === 0) tr += -P.airAutoLevel * leanNow * P.inertiaRoll * 4;

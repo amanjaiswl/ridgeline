@@ -1,0 +1,48 @@
+:root { --ink: #fff7ef; --accent: #ff6a2b; --muted: rgba(255, 247, 239, 0.65); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1a0f0a; color: var(--ink);
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; }
+canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+.hidden { display: none !important; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+#hud-time { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); font: 600 22px/1 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: 1px; opacity: 0.9; }
+#hud-speed { position: absolute; left: 28px; bottom: 26px; font: 700 34px/1 ui-monospace, Consolas, monospace; }
+#hud-speed small { font-size: 12px; margin-left: 6px; opacity: 0.7; }
+#hud-progress { position: absolute; left: 50%; bottom: 18px; width: 240px; height: 3px; transform: translateX(-50%); background: rgba(255, 255, 255, 0.18); border-radius: 2px; }
+#hud-bar { height: 100%; width: 0; background: var(--ink); border-radius: 2px; }
+#toasts { position: absolute; top: 30%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.toast { font: 800 26px/1.1 "Inter", system-ui, sans-serif; letter-spacing: 1px; animation: toast 1.8s ease-out forwards; text-transform: uppercase; }
+.toast.trick { color: #ffd36e; font-size: 30px; }
+.toast.bad { color: #ff7a5c; }
+.toast.split { font: 700 20px/1 ui-monospace, Consolas, monospace; }
+.toast.split.ahead { color: #7dffa6; } .toast.split.behind { color: #ff8a7a; }
+@keyframes toast { 0% { opacity: 0; transform: translateY(10px) scale(0.96); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
+#section-title { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); font: 300 15px/1 system-ui; letter-spacing: 6px; text-transform: uppercase; opacity: 0; transition: opacity 0.8s; }
+#section-title.show { opacity: 0.85; }
+#center-dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: rgba(255, 255, 255, 0.7); }
+
+.overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at 50% 60%, rgba(40, 18, 10, 0.35), rgba(10, 5, 3, 0.85)); }
+.panel { width: min(560px, 92vw); padding: 36px 40px; background: rgba(20, 10, 6, 0.6); backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; }
+h1 { font: 900 56px/1 "Inter", system-ui, sans-serif; letter-spacing: 10px; margin: 0 0 8px; }
+h2 { font: 800 26px/1 system-ui; letter-spacing: 3px; margin: 0 0 18px; text-transform: uppercase; }
+.tag { color: var(--muted); margin: 0 0 24px; }
+button { font: 800 18px/1 system-ui; letter-spacing: 4px; padding: 16px 36px; border: 0; border-radius: 10px; cursor: pointer;
+  background: var(--accent); color: #1a0f0a; margin: 8px 0 18px; }
+button:disabled { opacity: 0.35; cursor: wait; }
+#loading { color: var(--muted); margin-bottom: 8px; font-size: 14px; }
+.controls { font-size: 13px; line-height: 1.9; color: var(--muted); }
+.controls b { color: var(--ink); font-weight: 700; }
+.controls .pad { margin-top: 6px; opacity: 0.8; }
+.fine { font-size: 12px; color: var(--muted); margin: 14px 0 0; }
+label { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 10px 0; font-size: 14px; color: var(--muted); }
+label.check { justify-content: flex-start; }
+input[type=range] { width: 220px; accent-color: var(--accent); }
+.big { font: 800 54px/1 ui-monospace, Consolas, monospace; margin: 8px 0 12px; }
+#finish-best, #finish-tricks { color: var(--muted); margin-bottom: 6px; }
+#crash { position: fixed; left: 50%; top: 40%; transform: translateX(-50%); text-align: center; pointer-events: none; }
+#crash-reason { font: 900 40px/1.1 system-ui; letter-spacing: 3px; text-transform: uppercase; color: #ff7a5c; text-shadow: 0 2px 8px rgba(0,0,0,.6); }
+#crash .hint { margin-top: 10px; color: var(--muted); font-size: 13px; letter-spacing: 2px; }
+.lil-gui.root { z-index: 20; }
