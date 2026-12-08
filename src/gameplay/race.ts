@@ -88,14 +88,16 @@ export class Race {
       if (this.assists.jumpSpeed && toLip < 70) {
         // aim at the upper-middle of the window: real flights lose ~1 m to drag and early take-off
         const win = j.design.vMax - j.design.vMin;
-        const lo = j.design.vMin + 0.45 * win, hi = j.design.vMax - 0.15 * win;
+        // +0.3 m/s: compressing into the kicker's transition costs speed the climb term below doesn't see
+        // (the 22 m canyon gap left the lip 0.2 m/s under vMin and cased the knuckle)
+        const lo = j.design.vMin + 0.45 * win + 0.3, hi = j.design.vMax - 0.15 * win + 0.3;
         // judge the speed the rider will have AT THE LIP (the kicker climb costs speed: v² − 2gΔy)
         const v0 = b.vel.dot(b.fwd);
         const v = Math.sqrt(Math.max(v0 * v0 - 2 * G * Math.max(this.course.yAt(j.sLip) - this.course.yAt(this.s), 0), 0));
         const w = smoothstep(70, 30, toLip);
         let a = 0;
-        if (v < lo) a = Math.min(3.5, (lo - v) * 1.6);
-        else if (v > hi) a = -Math.min(4.5, (v - hi) * 1.6);
+        if (v < lo) a = Math.min(3.5, (lo - v) * 2.5);
+        else if (v > hi) a = -Math.min(4.5, (v - hi) * 2.5);
         if (a !== 0) b.assistForce.addScaledVector(b.fwd, a * P.mass * w);
       }
     }

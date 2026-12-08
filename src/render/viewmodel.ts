@@ -11,7 +11,7 @@ export class Viewmodel {
   private steer = new THREE.Group();     // rotates about the head-tube axis
   private lowers = new THREE.Group();    // slides with fork compression
   private wheel = new THREE.Group();
-  private arms: THREE.Mesh[] = [];
+  private arms: THREE.Group[] = [];
   private axis: THREE.Vector3;
   private headTube = new THREE.Vector3(0, 0.03, -0.42); // front axle lands ≈ on the physics wheel
 
@@ -25,7 +25,9 @@ export class Viewmodel {
     const gold = new THREE.MeshStandardMaterial({ color: 0xb8892b, roughness: 0.25, metalness: 0.9 }); // kashima-ish stanchions
     const glove = new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.85 });
     const gloveAccent = new THREE.MeshStandardMaterial({ color: 0xd3541c, roughness: 0.7 });
-    const sleeve = new THREE.MeshStandardMaterial({ color: 0xd9d4cc, roughness: 0.95 }); // light jersey sleeves read well against red rock
+    // charcoal heathered jersey: a flat light colour on a perfect cylinder is what read as "white tubes"
+    const sleeve = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 1.0, map: heatherTexture() });
+    sleeve.map!.colorSpace = THREE.SRGBColorSpace;
     const tyre = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.95 });
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x8a1d1d, roughness: 0.4, metalness: 0.3 });
 
@@ -51,10 +53,22 @@ export class Viewmodel {
       const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.14, 12), black);
       grip.rotation.z = Math.PI / 2; grip.position.set(side * 0.33, barY, barZ);
       this.steer.add(grip);
-      // gloved hand wrapped around the grip
-      const hand = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.07, 6, 12), glove);
-      hand.rotation.z = Math.PI / 2; hand.position.set(side * 0.33, barY + 0.012, barZ + 0.004);
+      // gloved hand: palm/back of hand over the grip, four fingers wrapped round it, thumb underneath
+      const hand = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.06, 6, 12), glove);
+      hand.rotation.z = Math.PI / 2; hand.scale.set(1, 1, 0.8);
+      hand.position.set(side * 0.335, barY + 0.022, barZ + 0.012);
       this.steer.add(hand);
+      for (let f = 0; f < 4; f++) {
+        const finger = new THREE.Mesh(new THREE.TorusGeometry(0.027, 0.0095 - f * 0.0004, 8, 14, Math.PI * 1.25), glove);
+        finger.rotation.y = Math.PI / 2;
+        finger.rotation.x = -Math.PI * 0.15;
+        finger.position.set(side * (0.297 + f * 0.0205), barY, barZ);
+        this.steer.add(finger);
+      }
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.01, 0.04, 4, 8), glove);
+      thumb.rotation.z = Math.PI / 2 - side * 0.5;
+      thumb.position.set(side * 0.29, barY - 0.004, barZ + 0.028);
+      this.steer.add(thumb);
       const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.018, 0.03), gloveAccent);
       knuckle.position.set(side * 0.33, barY + 0.045, barZ - 0.012);
       this.steer.add(knuckle);
@@ -64,7 +78,11 @@ export class Viewmodel {
       lever.rotation.y = side * 0.25;
       this.steer.add(lever);
       // forearm (in root frame; re-aimed each frame toward the elbow)
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.031, 0.3, 6, 12), sleeve);
+      const arm = new THREE.Group();
+      arm.add(new THREE.Mesh(forearmGeometry(), sleeve));
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.03, 0.07, 14, 1, true), glove);
+      cuff.position.y = 0.035;
+      arm.add(cuff);
       this.root.add(arm);
       this.arms.push(arm);
     }
@@ -125,9 +143,37 @@ export class Viewmodel {
       const arm = this.arms[i];
       const dir = e.clone().sub(h);
       const len = dir.length();
-      arm.position.copy(h).addScaledVector(dir, 0.5);
+      // forearm geometry runs wrist (y=0) → elbow (y=1); start a few cm behind the grip centre
+      arm.position.copy(h).addScaledVector(dir, 0.04 / len);
       arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-      arm.scale.set(1, len / 0.38, 1);
+      arm.children[0].scale.set(1, len - 0.04, 1);
     });
   }
+}
+
+/** Forearm along +y from wrist (0) to elbow (1): narrow wrist, muscle swell at ~35%, rounded elbow. */
+function forearmGeometry() {
+  const prof: [number, number][] = [[0.0, 0.0], [0.026, 0.0], [0.028, 0.08], [0.036, 0.25], [0.043, 0.42], [0.044, 0.6], [0.041, 0.8], [0.036, 0.93], [0.022, 0.99], [0.0, 1.0]];
+  const g = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 18);
+  g.scale(1, 1, 0.82); // forearms are flatter than round
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Small tileable heathered-knit texture (fabric colour variation reads as cloth, not plastic). */
+function heatherTexture() {
+  const N = 64, data = new Uint8Array(N * N * 4);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < N * N; i++) {
+    const knit = ((i % N) % 2) * 0.06 + ((Math.floor(i / N)) % 3 === 0 ? -0.05 : 0);
+    const v = 0.78 + rnd() * 0.3 + knit;
+    data[i * 4] = Math.min(255, v * 255); data[i * 4 + 1] = Math.min(255, v * 252); data[i * 4 + 2] = Math.min(255, v * 248); data[i * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, N, N);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 6);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
 }

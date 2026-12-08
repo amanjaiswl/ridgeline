@@ -102,6 +102,7 @@ export class TerrainManager {
     geo.setAttribute('normal', new THREE.BufferAttribute(d.normals, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(d.colors, 3));
     geo.setAttribute('aMat', new THREE.BufferAttribute(d.mats, 4));
+    geo.setAttribute('aLight', new THREE.BufferAttribute(d.light, 2));
     geo.setIndex(new THREE.BufferAttribute(d.indices, 1));
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, this.material);
@@ -121,6 +122,7 @@ export class TerrainManager {
     geo.setAttribute('normal', new THREE.BufferAttribute(d.normals, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(d.colors, 3));
     geo.setAttribute('aMat', new THREE.BufferAttribute(d.mats, 4));
+    geo.setAttribute('aLight', new THREE.BufferAttribute(d.light, 2));
     geo.setIndex(new THREE.BufferAttribute(d.indices, 1));
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, this.backdropMaterial);
@@ -258,14 +260,15 @@ function makeTerrainMaterial(rider: { value: THREE.Vector3 }, backdrop: boolean)
     shader.uniforms.uRider = rider;
     Object.assign(shader.uniforms, terrainTexUniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aMat;\nvarying vec4 vMat;\nvarying vec3 vWorldPos;\nvarying vec3 vWN;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvMat = aMat;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 aMat;\nattribute vec2 aLight;\nvarying vec4 vMat;\nvarying vec2 vLight;\nvarying vec3 vWorldPos;\nvarying vec3 vWN;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvMat = aMat;\nvLight = aLight;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 precision highp sampler2DArray;
 varying vec3 vWorldPos;
 varying vec3 vWN;
 varying vec4 vMat;
+varying vec2 vLight;
 uniform vec3 uRider;
 uniform sampler2DArray uAlb, uNor, uArm;
 uniform vec3 uMean[5];
@@ -374,8 +377,14 @@ float tRough = 0.93, tAO = 1.0;
 roughnessFactor = clamp(tRough, 0.45, 1.0);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 normal = normalize((viewMatrix * vec4(tNw, 0.0)).xyz);`)
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(
+        'getDirectionalLightInfo( directionalLight, directLight );',
+        // baked landscape shadow beyond the shadow map's reach (±70 m around the rider), blended in before its edge
+        'getDirectionalLightInfo( directionalLight, directLight );\ndirectLight.color *= mix(1.0, vLight.x, smoothstep(40.0, 62.0, distance(vWorldPos.xz, cameraPosition.xz)));'))
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-reflectedLight.indirectDiffuse *= tAO;
+// sky visibility: occluded sky is replaced by warm bounce off the surrounding red rock
+reflectedLight.indirectDiffuse *= tAO * mix(vec3(0.46, 0.33, 0.27), vec3(1.0), vLight.y);
+reflectedLight.indirectSpecular *= vLight.y;
 reflectedLight.indirectSpecular *= tAO * tAO;
 reflectedLight.directDiffuse *= mix(1.0, tAO, 0.35); // crevice darkening reads even in sun`);
   };

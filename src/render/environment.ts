@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { SUN } from '../core/sun';
 
 /**
  * Golden-hour desert: physical sky (Preetham), low side sun with soft shadows that follow
@@ -13,7 +14,7 @@ export class Environment {
   readonly sunDir = new THREE.Vector3();
   private target = new THREE.Object3D();
 
-  constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, opts = { elevationDeg: 13, azimuthDeg: 235 }) {
+  constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, opts = SUN) {
     this.sky = new Sky();
     this.sky.scale.setScalar(45000);
     const u = this.sky.material.uniforms;

@@ -1,4 +1,5 @@
 import { mulberry32 } from '../core/noise';
+import { sunDirection } from '../core/sun';
 import { Course } from './course';
 import { COURSE_R, Terrain, terrainColor, terrainMaterialWeights } from './heightfield';
 
@@ -20,6 +21,7 @@ export interface ChunkData {
   normals: Float32Array;
   colors: Float32Array;
   mats: Float32Array;                // texture-layer weights (trail, sand, ledge, slickrock) per vertex
+  light: Float32Array;               // baked (sunVis, skyVis) per vertex: landscape-scale shadows + horizon AO
   indices: Uint32Array;
   gridVerts: number;                 // first (seg+1)² verts are the grid (for colliders)
   gridIndexCount: number;            // first indices are the grid triangles
@@ -79,6 +81,13 @@ export class ChunkBuilder {
       terrainColor(this.terrain, ox + i * step, oz + j * step, h, slope, T[(j + 1) * W + (i + 1)], colors, v * 3);
       terrainMaterialWeights(this.terrain, ox + i * step, oz + j * step, h, slope, T[(j + 1) * W + (i + 1)], mats, v * 4);
     }
+    // backdrop: march its own height grid (the full height function at 15 km × 53 rays takes a minute)
+    const gridH = req.backdrop ? (x: number, z: number) => {
+      const fi = Math.min(Math.max((x - ox) / step + 1, 0), W - 1.001), fj = Math.min(Math.max((z - oz) / step + 1, 0), W - 1.001);
+      const i = Math.floor(fi), j = Math.floor(fj), tx = fi - i, tz = fj - j, k = j * W + i;
+      return (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) + (H[k + W] * (1 - tx) + H[k + W + 1] * tx) * tz;
+    } : null;
+    const light = this.bakeLight(ox, oz, step, seg, gridH);
     // grid triangles
     const idx: number[] = [];
     for (let j = 0; j < seg; j++) for (let i = 0; i < seg; i++) {
@@ -98,6 +107,7 @@ export class ChunkBuilder {
       positions[v * 3] = positions[src * 3]; positions[v * 3 + 1] = positions[src * 3 + 1] - drop; positions[v * 3 + 2] = positions[src * 3 + 2];
       for (let c = 0; c < 3; c++) { normals[v * 3 + c] = normals[src * 3 + c]; colors[v * 3 + c] = colors[src * 3 + c]; }
       for (let c = 0; c < 4; c++) mats[v * 4 + c] = mats[src * 4 + c];
+      light[v * 2] = light[src * 2]; light[v * 2 + 1] = light[src * 2 + 1];
     });
     for (let k = 0; k < border.length; k++) {
       const a = border[k], b = border[(k + 1) % border.length];
@@ -108,8 +118,64 @@ export class ChunkBuilder {
     const scatter = req.scatter ? this.scatter(ox, oz, step, seg, W, H, D, S) : { rocks: new Float32Array(0), scrub: new Float32Array(0), props: new Float32Array(0) };
     return {
       id: req.id, ix: req.ix, iz: req.iz, seg, ox, oz,
-      positions, normals, colors, mats, indices: Uint32Array.from(idx), gridVerts, gridIndexCount, ...scatter,
+      positions, normals, colors, mats, light, indices: Uint32Array.from(idx), gridVerts, gridIndexCount, ...scatter,
     };
+  }
+
+  /**
+   * Sun and sky visibility, sampled from the true height function on a coarse grid (≥ 8 m) and
+   * interpolated to the vertices. The real shadow map only covers ~70 m around the rider; this gives
+   * every ridge its long golden-hour shadow out to the horizon, and darkens canyon floors and slots
+   * by how much sky they see (the biggest single "it's a model" tell when missing).
+   */
+  private bakeLight(ox: number, oz: number, step: number, seg: number, gridH: ((x: number, z: number) => number) | null): Float32Array {
+    const span = seg * step;
+    const cs = Math.max(step, 8);
+    const n = Math.ceil(span / cs) + 1;
+    const reach = 420;
+    const cand = gridH ? null : this.course.gatherCandidates(ox - reach, oz - reach, ox + span + reach, oz + span + reach, COURSE_R);
+    const t = gridH ? { height: (x: number, z: number) => gridH(x, z) } : { height: (x: number, z: number) => this.terrain.height(x, z, cand) };
+    const [sx, sy, sz] = sunDirection();
+    const sh = Math.hypot(sx, sz), dxs = sx / sh, dzs = sz / sh, tanE = sy / sh;
+    const SUN_D = [3, 6, 10, 16, 25, 38, 55, 80, 115, 160, 220, 300, 400];
+    const SKY_D = [4, 12, 30, 70, 150];
+    const DIRS = 8;
+    const sun = new Float32Array(n * n), sky = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = ox + Math.min(i * cs, span), z = oz + Math.min(j * cs, span);
+      const h0 = t.height(x, z) + 0.4;
+      // soft sun shadow: penumbra widens with distance (sun disc + coarse grid)
+      let vis = 1;
+      for (const d of SUN_D) {
+        const th = t.height(x + dxs * d, z + dzs * d);
+        const clear = h0 + d * tanE - th;
+        vis = Math.min(vis, Math.max(0, Math.min(1, 0.5 + clear / (1.0 + 0.05 * d))));
+        if (vis <= 0) break;
+      }
+      // sky: cosine-weighted visibility ≈ mean of cos²(horizon elevation)
+      let acc = 0;
+      for (let k = 0; k < DIRS; k++) {
+        const a = (k / DIRS) * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
+        let s2 = 0;
+        for (const d of SKY_D) {
+          const dh = t.height(x + cx * d, z + cz * d) - h0;
+          if (dh > 0) s2 = Math.max(s2, (dh * dh) / (dh * dh + d * d));
+        }
+        acc += 1 - s2;
+      }
+      sun[j * n + i] = vis; sky[j * n + i] = acc / DIRS;
+    }
+    const g = seg + 1;
+    const out = new Float32Array((g * g + 4 * seg) * 2);
+    for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) {
+      const fi = Math.min((i * step) / cs, n - 1.0001), fj = Math.min((j * step) / cs, n - 1.0001);
+      const i0 = Math.floor(fi), j0 = Math.floor(fj), tx = fi - i0, tz = fj - j0;
+      const k = j0 * n + i0;
+      const bl = (A: Float32Array) => (A[k] * (1 - tx) + A[k + 1] * tx) * (1 - tz) + (A[k + n] * (1 - tx) + A[k + n + 1] * tx) * tz;
+      const v = j * g + i;
+      out[v * 2] = bl(sun); out[v * 2 + 1] = bl(sky);
+    }
+    return out;
   }
 
   /** Rocks, scrub and near-trail "flow props" (optic-flow density near the rider's line). */

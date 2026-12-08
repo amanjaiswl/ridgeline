@@ -89,10 +89,14 @@ describe.skipIf(!process.env.RIDE_SIM)('autopilot ride', () => {
       vT = Math.max(vT, 4.5);
       const j = course.jumps.find(j => race.s > j.sLip - 90 && race.s < j.sLip + 2);
       if (j) { const vl = j.design.vMin + 0.65 * (j.design.vMax - j.design.vMin); vT = Math.sqrt(vl * vl + 2 * 9.81 * Math.max(course.yAt(j.sLip) - course.yAt(race.s), 0)); }
+      // never brake on a landing: let it run until the run-out (braking on a 42° landing eats the grip that balances the bike)
+      const jl = course.jumps.find(j => race.s > j.sLip && race.s < j.sLand + j.geo.landLen + 6);
+      if (jl) vT = Math.max(vT, 17);
       const v = bike.vel.dot(bike.fwd);
       inp.pedal = v < vT - 0.5 ? 1 : 0;
       const b = v > vT + 0.6 ? clamp((v - vT) * 0.35, 0, 1) : 0;
-      inp.brakeF = b * 0.6; inp.brakeR = b;
+      // on a landing only drag the rear: the front tyre keeps all its grip for balance
+      inp.brakeF = jl ? 0 : b * 0.6; inp.brakeR = b;
       inp.pitch = 0; inp.crouch = false;
 
       race.preStep(DT);
