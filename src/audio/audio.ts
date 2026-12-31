@@ -89,6 +89,10 @@ export class AudioEngine {
     this.set(this.grit.gain.gain, g * clamp(v / 18, 0, 1) * 0.11 * surf, 0.03);
     this.set(this.grit.filter.frequency, 1800 + v * 80, 0.05);
     this.set(this.skid.gain.gain, g * f.skid * clamp(v / 6, 0, 1) * 0.35, 0.03);
+    if (f.grounded && v > 2 && !f.crashed) {
+      this.stoneTimer -= dt * clamp(v / 7, 0, 3) * (0.5 + surf + f.skid * 2);
+      if (this.stoneTimer <= 0) { this.stoneTimer = 0.02 + Math.random() * 0.13; this.stone(v); }
+    }
     // freehub buzz when coasting
     const hubOn = f.coasting && v > 1.5 && !f.crashed;
     this.set(this.hub.osc.frequency, clamp(f.wheelRps * 54, 20, 900), 0.02);
@@ -127,7 +131,29 @@ export class AudioEngine {
     }
   }
 
+  /** Start-gate tone. */
+  beep(freq: number, dur = 0.14, amp = 0.16) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + 0.005); g.gain.setValueAtTime(amp, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.master); o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  /** Stones flicked by the tyres: short filtered ticks at a rate set by speed and looseness. */
+  private stoneTimer = 0;
+  private stone(v: number) {
+    const ctx = this.ctx!, t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = this.noise; src.playbackRate.value = 1.5 + Math.random() * 2;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400 + Math.random() * 4200; f.Q.value = 5;
+    const g = ctx.createGain(), p = ctx.createStereoPanner(); p.pan.value = Math.random() * 1.6 - 0.8;
+    g.gain.setValueAtTime(clamp(0.05 + v * 0.012, 0, 0.3) * Math.random(), t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03 + Math.random() * 0.05);
+    src.connect(f).connect(g).connect(p).connect(this.master); src.start(t, Math.random() * 2.5, 0.1);
+  }
+
   crash() { this.impact(1.4, true); setTimeout(() => this.impact(0.8), 180); setTimeout(() => this.impact(0.5), 420); }
 
-  setVolume(v: number) { this.volume = v; if (this.ctx) this.master.gain.value = v; }
+  private muffled = false;
+  /** Menus: duck the ride to a distant wind. */
+  quiet(q: boolean) { this.muffled = q; this.setVolume(this.volume); }
+  setVolume(v: number) { this.volume = v; if (this.ctx) this.master.gain.setTargetAtTime(v * (this.muffled ? 0.25 : 1), this.ctx.currentTime, 0.12); }
 }

@@ -44,6 +44,8 @@ export interface LandingEvent { vPerp: number; angleOff: number; yawOff: number;
 const _v = new Vector3(), _w = new Vector3(), _p = new Vector3(), _f = new Vector3(), _l = new Vector3(), _n = new Vector3();
 const _q = new Quaternion();
 const _s = new Vector3();
+/** hull group: collides with the ground, ignored by the ragdoll */
+const HULL = (0x0004 << 16) | 0xffff;
 /** fore/aft ground samples under each wheel (m) — approximates the tyre circle */
 const WHEEL_SAMPLES = [-0.18, 0, 0.18];
 
@@ -103,8 +105,8 @@ export class Bike {
     // frame/rider hull (only touches ground in a crash) and head sensor-ish ball
     const capRot = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
     world.createCollider(RAPIER.ColliderDesc.capsule(0.42, 0.16).setTranslation(0, -0.12, 0)
-      .setRotation({ x: capRot.x, y: capRot.y, z: capRot.z, w: capRot.w }).setDensity(0).setFriction(0.8).setRestitution(0.05), this.body);
-    world.createCollider(RAPIER.ColliderDesc.ball(0.15).setTranslation(this.headLocal.x, this.headLocal.y, this.headLocal.z).setDensity(0).setFriction(0.8), this.body);
+      .setRotation({ x: capRot.x, y: capRot.y, z: capRot.z, w: capRot.w }).setDensity(0).setFriction(0.8).setRestitution(0.05).setCollisionGroups(HULL), this.body);
+    world.createCollider(RAPIER.ColliderDesc.ball(0.15).setTranslation(this.headLocal.x, this.headLocal.y, this.headLocal.z).setDensity(0).setFriction(0.8).setCollisionGroups(HULL), this.body);
 
     this.front = this.makeWheel(-P.comToFront, P.travelF, P.sagF, (P.wheelbase - P.comToFront) / P.wheelbase);
     this.rear = this.makeWheel(P.wheelbase - P.comToFront, P.travelR, P.sagR, P.comToFront / P.wheelbase);

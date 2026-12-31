@@ -1,7 +1,7 @@
 import { clamp } from '../core/math';
 import { emptyInput, RiderInput } from '../physics/bike';
 
-export interface Actions { respawn: boolean; restart: boolean; toggleGui: boolean; pause: boolean; any: boolean; }
+export interface Actions { respawn: boolean; restart: boolean; toggleGui: boolean; camera: boolean; pause: boolean; any: boolean; }
 
 /** Keyboard + standard-mapping gamepad. Digital keys get a short ramp so steering isn't binary. */
 export class Input {
@@ -47,6 +47,7 @@ export class Input {
       respawn: this.pressed.has('KeyR'),
       restart: this.pressed.has('Backspace'),
       toggleGui: this.pressed.has('KeyG'),
+      camera: this.pressed.has('KeyV'),
       pause: this.pressed.has('Escape') || this.pressed.has('KeyP'),
       any: this.pressed.size > 0,
     };
@@ -75,6 +76,7 @@ export class Input {
         r.roll = airborne ? (btn(15) ? 1 : 0) - (btn(14) ? 1 : 0) : 0;
         if (btn(1) && !this.padPrev[1]) actions.respawn = true;
         if (btn(8) && !this.padPrev[8]) actions.restart = true;
+        if (btn(3) && !this.padPrev[3]) actions.camera = true;
         if (btn(9) && !this.padPrev[9]) actions.pause = true;
         if (btn(0) && !this.padPrev[0]) actions.any = true;
       }

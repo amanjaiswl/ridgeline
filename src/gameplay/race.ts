@@ -36,6 +36,7 @@ export class Race {
   private section = -1;
   private upsideTimer = 0;
   trickScore = 0;
+  crashes = 0; topSpeed = 0; airSeconds = 0; // run stats
   lastJudged: LandingEvent | null = null;
   private wasGrounded = true;
   runs = 0;
@@ -67,7 +68,7 @@ export class Race {
     this.bike.reset(sp.pos, sp.heading, 0, sp.pitch);
     this.s = this.course.startS;
     this.timeMs = 0; this.started = false; this.lastCheckpoint = -1; this.splits = [];
-    this.state = 'riding'; this.crashTimer = 0; this.trickScore = 0; this.section = -1;
+    this.state = 'riding'; this.crashTimer = 0; this.trickScore = 0; this.section = -1; this.crashes = 0; this.topSpeed = 0; this.airSeconds = 0;
     this.runs++;
   }
 
@@ -138,8 +139,9 @@ export class Race {
     this.wasGrounded = b.grounded;
 
     // start the clock as the rider leaves the gate
-    if (!this.started && this.s > c.startS + 2) { this.started = true; this.ev.toast('GO', 'info'); }
+    if (!this.started && this.s > c.startS + 2) { this.started = true; }
     if (this.started) this.timeMs += dt * 1000;
+    this.topSpeed = Math.max(this.topSpeed, b.speed); if (b.airTime > 0.25) this.airSeconds += dt;
 
     // sections
     const sec = c.sectionIndex(this.s);
@@ -213,6 +215,7 @@ export class Race {
   crash(reason: string) {
     if (this.state !== 'riding') return;
     this.state = 'crashed';
+    this.crashes++;
     this.crashTimer = 0;
     this.crashReason = reason;
     this.ev.crashed(reason);

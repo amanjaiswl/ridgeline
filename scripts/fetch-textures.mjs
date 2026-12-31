@@ -7,7 +7,7 @@ import { join } from 'node:path';
 const RES = process.argv[2] ?? '1k';
 // layer → asset; maps: diffuse (sRGB), GL normal, ARM (AO/rough/metal packed)
 // order = texture-array layer: 0 trail, 1 sand, 2 ledge/strata, 3 slickrock, 4 cliff
-export const ASSETS = ['rocky_trail_02', 'red_sand', 'cliff_side', 'red_sandstone_pavement', 'red_sandstone_wall'];
+export const ASSETS = ['rocky_trail_02', 'red_sand', 'cliff_side', 'worn_rock_natural_01', 'rock_face_03'];
 const MAPS = { diff: 'Diffuse', nor_gl: 'nor_gl', arm: 'arm' };
 
 const out = join(process.cwd(), 'public/textures');

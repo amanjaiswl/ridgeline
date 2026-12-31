@@ -56,7 +56,7 @@ export class Terrain {
     // bedding: sheer risers + benches (Entrada/Navajo sets of ~4-9 m), bed thickness wanders a little
     if (strata > 0) {
       const bed = 6.5 + 2.0 * this.n2.n(x / 300, z / 300);
-      nat = lerp(nat, terrace(nat + 2.5 * this.n3.n(x / 90, z / 90), bed, 0.62), strata); // risers a 1 m grid can still resolve
+      nat = lerp(nat, terrace(nat + 2.5 * this.n3.n(x / 90, z / 90), bed, 0.36), strata); // risers a 1 m grid can still resolve
     }
 
     const shoulder = smoothstep(0, 1.6, dd);
@@ -116,16 +116,16 @@ export class Terrain {
 const srgb = (r: number, g: number, b: number): [number, number, number] =>
   [Math.pow(r / 255, 2.2), Math.pow(g / 255, 2.2), Math.pow(b / 255, 2.2)];
 
-const C_DEEP = srgb(122, 52, 30);      // deep red sandstone
-const C_ORANGE = srgb(184, 96, 52);    // orange band
+const C_DEEP = srgb(132, 66, 44);      // deep red sandstone
+const C_ORANGE = srgb(188, 112, 72);    // orange band
 const C_CREAM = srgb(188, 170, 146);   // bleached cap-rock band (iron leached out)
 /** mid-band rock colour; the shader multiplies by strata(y) / STRATA_MID */
 export const STRATA_MID: [number, number, number] = [(C_DEEP[0] + C_ORANGE[0]) / 2, (C_DEEP[1] + C_ORANGE[1]) / 2, (C_DEEP[2] + C_ORANGE[2]) / 2];
 export const STRATA_COLS = { deep: C_DEEP, orange: C_ORANGE, cream: C_CREAM };
 const C_VARNISH = srgb(70, 40, 30);    // desert varnish streaks
 const C_SAND = srgb(180, 132, 98);     // red dune sand (linear ≈ .45,.24,.13)
-const C_TRAIL = srgb(160, 122, 96);    // packed dust (real trail dirt is darker than it looks)
-const C_RUT = srgb(124, 92, 72);       // worn line
+const C_TRAIL = srgb(178, 128, 96);    // packed dust (real trail dirt is darker than it looks)
+const C_RUT = srgb(156, 108, 80);       // worn line
 const C_SCRUB = srgb(96, 96, 66);      // sage/scrub patches
 
 /**
