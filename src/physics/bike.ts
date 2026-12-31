@@ -72,7 +72,7 @@ export class Bike {
   steerAngle = 0;
   lean = 0;
   crouch = 0;
-  leanCmd = 0;             // rate-limited lean target
+  leanCmd = 0; private leanCmdRate = 0;             // rate-limited lean target
   groundTime = 0;          // time since last touchdown
   private flipInput = false; // rider has used pitch control during this flight
   private lastAir = 0;     // duration of the most recent airborne phase
@@ -183,7 +183,10 @@ export class Bike {
     const maxLean = P.maxLeanDeg * DEG * smoothstep(0.8, 7, v);
     const steerIn = Math.sign(inp.steer) * Math.pow(Math.abs(inp.steer), 1.4);
     const leanWanted = steerIn * maxLean;
-    this.leanCmd += clamp(leanWanted - this.leanCmd, -P.maxLeanRate * dt, P.maxLeanRate * dt);
+    const cmdStep = clamp(leanWanted - this.leanCmd, -P.maxLeanRate * dt, P.maxLeanRate * dt);
+    this.leanCmd += cmdStep;
+    // a smooth copy of the commanded roll rate: motion the rider asked for must not be damped away
+    this.leanCmdRate += (cmdStep / dt - this.leanCmdRate) * Math.min(1, dt * 30);
     const leanTarget = this.leanCmd;
     const vlong = Math.max(this.vel.dot(this.fwd), 0.1);
     const leanRate = this.angVel.dot(this.fwd);
@@ -191,7 +194,7 @@ export class Bike {
     const err = leanNow - leanTarget;
     // on a slope only the gravity component perpendicular to the (pitched) roll axis tips the bike
     const gEff = G * Math.sqrt(Math.max(1 - this.fwd.y * this.fwd.y, 0.25));
-    const aLat = gEff * Math.tan(leanTarget) + gEff * (1 + P.steerKp) * err + P.steerKd * leanRate;
+    const aLat = gEff * Math.tan(leanTarget) + gEff * (1 + P.steerKp) * err + P.steerKd * (leanRate - this.leanCmdRate);
     let delta = Math.atan((P.wheelbase * aLat) / Math.max(vlong * vlong, 9));
     // walking pace: steer directly
     delta = lerp(steerIn * P.maxSteerLowSpeed, delta, smoothstep(1.5, 4, v));
@@ -335,7 +338,9 @@ export class Bike {
       const leanErr = Math.abs(leanTarget - leanNow);
       const rescue = Math.max(smoothstep(0.12, 0.4, leanErr), smoothstep(0.3, 0.55, -this.fwd.y));
       const assist = Math.max(1 - smoothstep(2.5, 6, v) * 0.85, rescue);
-      const acc = clamp(P.leanKp * (leanTarget - leanNow) - P.leanKd * leanRate, -P.maxLeanAccel, P.maxLeanAccel) * assist;
+      // help a commanded roll only on its way back to upright; pushing it INTO the lean outruns the tyres and drops the bike
+      const righting = leanNow * this.leanCmdRate < 0 ? this.leanCmdRate : 0;
+      const acc = clamp(P.leanKp * (leanTarget - leanNow) - P.leanKd * (leanRate - righting), -P.maxLeanAccel, P.maxLeanAccel) * assist;
       // scaled by the roll inertia about the contact line (I + m·h²): must out-muscle gravity's m·g·h·φ
       const tau = acc * (I + P.mass * P.comHeight * P.comHeight) * (groundedCount / 2);
       this.addTorque(_v.copy(this.fwd).multiplyScalar(tau));

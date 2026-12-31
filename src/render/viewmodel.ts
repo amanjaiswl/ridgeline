@@ -6,9 +6,9 @@ import { P } from '../physics/params';
 import { blob, Blob, sculpt } from './sdfMesh';
 
 type RGB = [number, number, number];
-const GLOVE: RGB = [0.022, 0.024, 0.028], PALM: RGB = [0.16, 0.15, 0.135], ACCENT: RGB = [0.52, 0.12, 0.03];
-const JERSEY: RGB = [0.028, 0.115, 0.135], TRIM: RGB = [0.42, 0.38, 0.30], SHORTS: RGB = [0.035, 0.037, 0.042], SKIN: RGB = [0.36, 0.19, 0.12];
-const SHELL: RGB = [0.50, 0.47, 0.41], SHOE: RGB = [0.05, 0.05, 0.052];
+const GLOVE: RGB = [0.030, 0.024, 0.019], PALM: RGB = [0.16, 0.15, 0.135], ACCENT: RGB = [0.10, 0.095, 0.085];
+const JERSEY: RGB = [0.30, 0.275, 0.235], TRIM: RGB = [0.20, 0.055, 0.02], SHORTS: RGB = [0.050, 0.043, 0.037], SKIN: RGB = [0.36, 0.19, 0.12];
+const SHELL: RGB = [0.24, 0.062, 0.022], SHELL_TRIM: RGB = [0.30, 0.275, 0.235], SHOE: RGB = [0.036, 0.031, 0.028];
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -27,7 +27,18 @@ export class Viewmodel {
   readonly limbs = {} as Record<Limb, THREE.Mesh>;
   readonly rider = new THREE.Group();    // world space (limbs may be driven by the ragdoll)
   /** ragdoll owns the limbs */
-  detached = false;
+  /** The ragdoll owns the limbs: gloves come off the bars with the forearms, and go back on respawn. */
+  private _detached = false;
+  private gripPose: { p: THREE.Vector3; q: THREE.Quaternion }[] = [];
+  get detached() { return this._detached; }
+  set detached(on: boolean) {
+    if (on === this._detached) return;
+    this._detached = on;
+    this.hands.forEach((h, i) => {
+      if (on) { this.gripPose[i] = { p: h.position.clone(), q: h.quaternion.clone() }; this.limbs[i ? 'farmR' : 'farmL'].attach(h); }
+      else { this.steer.add(h); h.position.copy(this.gripPose[i].p); h.quaternion.copy(this.gripPose[i].q); h.scale.setScalar(1); }
+    });
+  }
   private steer = new THREE.Group();     // rotates about the head-tube axis
   private lowers = new THREE.Group();    // slides with fork compression
   private wheel = new THREE.Group();
@@ -60,7 +71,7 @@ export class Viewmodel {
     const paint = M({ color: 0xb9b2a2, roughness: 0.38, metalness: 0.15 });
     const fork = M({ color: 0x1b1c1f, roughness: 0.34, metalness: 0.3 });
     this.bodyMat = M({ vertexColors: true, roughness: 0.88 });
-    this.bodyMat.normalMap = weaveNormal(); this.bodyMat.normalScale.set(0.35, 0.35);
+    this.bodyMat.normalMap = weaveNormal(); this.bodyMat.normalScale.set(0.22, 0.22);
 
     const tube = (mat: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, r1: number, r2 = r1, seg = 14, sx = 1) => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, a.distanceTo(b), seg), mat);
@@ -93,7 +104,8 @@ export class Viewmodel {
     this.rearWheel.position.copy(AXLE);
     this.rearWheel.add(wheelMesh(rubber, dusty, alloy, steel));
     this.rear.add(this.rearWheel);
-    const cassette = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.095, 0.035, 24), steel); cassette.rotation.z = -Math.PI / 2; cassette.position.copy(AXLE).setX(0.045); this.rear.add(cassette);
+    const cogs = [0.082, 0.071, 0.061, 0.052, 0.044, 0.037, 0.03, 0.024].map((r, i) => new THREE.CylinderGeometry(r, r, 0.0018, 28).translate(0, i * 0.0044, 0));
+    const cassette = new THREE.Mesh(mergeGeometries(cogs)!, steel); cassette.rotation.z = -Math.PI / 2; cassette.position.copy(AXLE).setX(0.032); this.rear.add(cassette);
     this.root.add(this.rear);
     this.cranks.position.copy(BB);
     for (const s of [-1, 1]) {
@@ -123,7 +135,7 @@ export class Viewmodel {
     this.computer = { ctx: cv.getContext('2d')!, tex, shown: '' };
     const comp = new THREE.Group(); comp.position.set(0, barY + 0.036, barZ + 0.012); comp.rotation.x = 0.55;
     comp.add(new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.011, 0.066), carbon));
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.041, 0.054), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.25 })); scr.rotation.x = -Math.PI / 2; scr.position.y = 0.0062; comp.add(scr);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.041, 0.054), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.04, roughness: 0.25 })); scr.rotation.x = -Math.PI / 2; scr.position.y = 0.0062; comp.add(scr);
     this.steer.add(comp);
 
     const handGeo = [-1, 1].map(s => handGeometry(s));
@@ -206,7 +218,7 @@ export class Viewmodel {
       const elbow = ik(sh, wrist, LIMB_LEN.uarmL, LIMB_LEN.farmL, V(s * 1, 0.28 - c * 0.2, 0.12));
       this.place(`uarm${S}` as Limb, sh, elbow, V(s, 0, 0)); this.place(`farm${S}` as Limb, elbow, wrist, V(0, 1, 0));
       const a = this.crankAngle + (s < 0 ? Math.PI : 0);
-      const foot = this.cranks.position.clone().add(V(s * 0.14, 0.075 + -Math.sin(-a) * -0.17, Math.cos(a) * 0.17 + 0.03));
+      const foot = this.cranks.position.clone().add(V(s * 0.14, 0.075 + Math.sin(a) * 0.17, Math.cos(a) * 0.17 + 0.03));
       const hj = hip.clone().add(V(s * 0.09, -0.02, 0));
       const knee = ik(hj, foot, LIMB_LEN.thighL, LIMB_LEN.shinL, V(s * 0.45, 0.15, -1));
       this.place(`thigh${S}` as Limb, hj, knee, V(1, 0, 0)); this.place(`shin${S}` as Limb, knee, foot, V(1, 0, 0));
@@ -228,7 +240,7 @@ export class Viewmodel {
     if (kmh === this.computer.shown) return;
     this.computer.shown = kmh;
     const c = this.computer.ctx;
-    c.fillStyle = '#b9c2ae'; c.fillRect(0, 0, 160, 208);
+    c.fillStyle = '#8f9a86'; c.fillRect(0, 0, 160, 208);
     c.fillStyle = '#14180f'; c.textAlign = 'center';
     c.font = '700 104px "Barlow Condensed", sans-serif'; c.fillText(kmh, 80, 116);
     c.font = '600 30px "Barlow Condensed", sans-serif'; c.fillText('KM/H', 80, 152); c.fillRect(16, 168, 128, 3);
@@ -271,21 +283,23 @@ function limbGeometries(): Record<Limb, THREE.BufferGeometry> {
   const L = LIMB_LEN;
   const folds = (amp: number, freq: number) => (x: number, y: number, z: number) => amp * Math.sin(y * freq + 2.5 * Math.sin(x * 40 + y * 17) + z * 26) * Math.min(1, Math.max(0, y * 8)) * Math.max(0, 1 - Math.max(0, y - 0.2) * 5);
   const farm = sculpt([
-    blob(0, 0, 0, 0, 0.09, 0, 0.047, 0.0495, JERSEY), blob(0, 0.09, 0, 0, 0.235, 0, 0.0495, 0.034, JERSEY), blob(0, 0.238, 0, 0, 0.252, 0, 0.0345, 0.034, TRIM),
-  ], 0.0075, 0.02, folds(0.0028, 62));
+    blob(0, 0, 0, 0, 0.09, 0, 0.038, 0.042, JERSEY), blob(0, 0.09, 0, 0, 0.235, 0, 0.042, 0.0325, JERSEY), blob(0, 0.150, 0, 0, 0.158, 0, 0.0398, 0.0394, TRIM), blob(0, 0.238, 0, 0, 0.25, 0, 0.0335, 0.033, SHORTS),
+  ], 0.0065, 0.014, folds(0.0036, 74));
   const uarm = sculpt([blob(0, 0, 0, 0, L.uarmL, 0, 0.066, 0.05, JERSEY), blob(0, 0.03, 0, 0, 0.12, 0.004, 0.07, 0.06, JERSEY)], 0.013, 0.03, folds(0.003, 48));
   const thigh = sculpt([blob(0, 0, 0, 0, 0.3, 0, 0.088, 0.07, SHORTS), blob(0, 0.3, 0, 0, L.thighL, 0, 0.069, 0.058, SHORTS)], 0.018, 0.04);
   const shin = sculpt([blob(0, 0, -0.01, 0, 0.09, -0.012, 0.06, 0.056, SHOE), blob(0, 0.1, 0.008, 0, 0.36, 0, 0.056, 0.037, SKIN), blob(0, 0.36, 0, 0, 0.41, 0, 0.041, 0.042, TRIM), blob(0, 0.43, 0.05, 0, 0.465, -0.13, 0.042, 0.036, SHOE)], 0.015, 0.03);
   return {
     torso: withUv(sculpt([
-      blob(-0.07, 0, 0, 0.07, 0, 0, 0.115, 0.115, SHORTS), blob(0, 0.09, 0.01, 0, 0.3, 0.02, 0.135, 0.15, JERSEY),
+      blob(-0.065, 0, 0, 0.065, 0, 0, 0.102, 0.102, SHORTS), blob(0, 0.09, 0.01, 0, 0.3, 0.02, 0.135, 0.15, JERSEY),
       blob(-0.12, 0.42, 0.01, 0.12, 0.42, 0.01, 0.10, 0.10, JERSEY), blob(-0.1, 0.33, -0.01, 0.1, 0.33, -0.01, 0.12, 0.12, JERSEY), blob(0, 0.46, 0, 0, 0.54, 0, 0.06, 0.055, SKIN),
       blob(-0.03, 0.14, 0.14, 0.03, 0.36, 0.13, 0.055, 0.075, SHOE), // slim pack on the back
-    ], 0.02, 0.06)),
+    ], 0.0125, 0.045)),
     head: withUv(sculpt([
       blob(0, 0.10, 0.02, 0, 0.135, -0.01, 0.122, 0.118, SHELL), blob(0, 0.03, -0.09, 0, 0.045, -0.115, 0.062, 0.052, SHELL), // shell and chin bar
       blob(-0.05, 0.10, -0.115, 0.05, 0.10, -0.115, 0.036, 0.036, [0.015, 0.02, 0.028]),                                      // goggles
       blob(-0.055, 0.20, -0.09, -0.05, 0.215, -0.19, 0.02, 0.012, ACCENT), blob(0.055, 0.20, -0.09, 0.05, 0.215, -0.19, 0.02, 0.012, ACCENT), blob(0, 0.205, -0.09, 0, 0.22, -0.2, 0.022, 0.012, ACCENT), // visor
+      ...[-0.062, 0, 0.062].map(x => blob(x, 0.225 - Math.abs(x) * 0.42, -0.05, x * 0.9, 0.17 - Math.abs(x) * 0.3, 0.115, 0.017, 0.014, SHOE)), // vent channels over the crown
+      blob(-0.112, 0.075, 0.05, -0.112, 0.085, -0.05, 0.016, 0.014, SHELL_TRIM), blob(0.112, 0.075, 0.05, 0.112, 0.085, -0.05, 0.016, 0.014, SHELL_TRIM),
     ], 0.012, 0.03)),
     uarmL: withUv(uarm), uarmR: uarm, farmL: withUv(farm), farmR: farm, thighL: withUv(thigh), thighR: thigh, shinL: withUv(shin), shinR: shin,
   };

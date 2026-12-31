@@ -265,6 +265,7 @@ export class ChunkBuilder {
       const v = (gj * (seg + 1) + gi) * 3, cr = lin[v], cg = lin[v + 1], cb = lin[v + 2];
       const tint = 0.75 + r2 * 0.5;
       const rock = (scale: number, sink: number) => {
+        if (edge < scale * 1.1 + 0.3 && half > 0) return;   // never reaching into the riding line
         const flat = 0.55 + rnd() * 0.45;
         put(rnd() < 0.5 ? 'rockA' : 'rockB', px, h - scale * sink, pz, scale * (0.85 + rnd() * 0.5), scale * flat, scale * (0.8 + rnd() * 0.4), yaw, -gx * 0.7 + (rnd() - 0.5) * 0.35, -gz * 0.7 + (rnd() - 0.5) * 0.35, cr * tint, cg * tint, cb * tint);
         if (scale > 0.3 && edge < 9) boulders.push(px, h + scale * (flat * 0.45 - sink), pz, scale * 0.72);
@@ -276,15 +277,17 @@ export class ChunkBuilder {
         // on the riding surface: only pebbles, pushed toward the sides like real traffic does
         const side = half > 0 ? dist / half : 1;
         if (r < 0.03 + 0.4 * side * side * side) { const s = 0.015 + 0.055 * r2 * r2 * side; put('pebble', px, h + s * 0.2, pz, s * 1.3, s * 0.8, s, yaw, -gx, -gz, cr * tint, cg * tint, cb * tint); }
+        // nature creeps in where nobody rides: tufts and stones on the outer margins of wide trail
+        else if (dist > 1.35 && side > 0.62 && r > 0.93 - 0.1 * clump) put('grass', px, h - 0.02, pz, plant * 0.36, plant * 0.38, plant * 0.36, yaw, 0, 0, plant, plant, plant);
         continue;
       }
       if (slope > 1.3) continue;
       if (edge < 7) {
         const near = 1 - edge / 7;
-        if (r < 0.012 + 0.035 * clump) rock(0.18 + r2 * r2 * 0.62, 0.25);
+        if (r < 0.02 + 0.05 * clump) rock(0.16 + r2 * r2 * 0.7, 0.25);
         else if (r < 0.42 + 0.4 * near) { const s = 0.03 + 0.13 * r2 * r2; put('pebble', px, h + s * 0.15, pz, s * 1.3, s * 0.75, s, yaw, -gx, -gz, cr * tint, cg * tint, cb * tint); }
-        else if (r > 0.985 - 0.03 * clump && slope < 0.8 && edge > 1) put('shrub', px, h - 0.03, pz, plant * 0.6, plant * 0.55, plant * 0.6, yaw, 0, 0, plant, plant, plant);
-        else if (r > 0.955 - 0.14 * clump && slope < 0.9) put('grass', px, h - 0.02, pz, plant * 0.45, plant * 0.5, plant * 0.45, yaw, 0, 0, plant, plant, plant);
+        else if (r > 0.975 - 0.06 * clump && slope < 1.2 && edge > 0.7) put('shrub', px, h - 0.03, pz, plant * 0.6, plant * 0.55, plant * 0.6, yaw, 0, 0, plant, plant, plant);
+        else if (r > 0.9 - 0.16 * clump && slope < 1.25) put('grass', px, h - 0.02, pz, plant * 0.45, plant * 0.5, plant * 0.45, yaw, 0, 0, plant, plant, plant);
       } else {
         const talus = smoothstep(0.35, 0.8, slope);
         if (r < 0.004 + 0.012 * talus * clump) rock(0.35 + Math.pow(r2, 3) * 2.6, 0.3);

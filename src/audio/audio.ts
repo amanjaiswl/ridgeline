@@ -22,8 +22,11 @@ export class AudioEngine {
   enabled = true;
   volume = 0.8;
 
-  start() {
-    if (this.ctx) { this.ctx.resume(); return; }
+  /** From a user gesture: browsers keep audio suspended until then. */
+  start() { this.prepare(); void this.ctx!.resume(); }
+  /** Opening the audio device and building the graph takes ~300 ms: do it while loading, not on the click. */
+  prepare() {
+    if (this.ctx) return;
     const ctx = new AudioContext();
     this.ctx = ctx;
     this.master = ctx.createGain();

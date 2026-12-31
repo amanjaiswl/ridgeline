@@ -45,7 +45,7 @@ export function sculpt(blobs: Blob[], cell: number, k: number, ripple?: (x: numb
     const e = cell * 0.5, g = new THREE.Vector3(field(x + e, y, z) - field(x - e, y, z), field(x, y + e, z) - field(x, y - e, z), field(x, y, z + e) - field(x, y, z - e)).normalize();
     N.push(g.x, g.y, g.z);
     let w = 0; const c = [0, 0, 0];
-    for (const b of B) { const q = Math.exp(-one(b, x, y, z) * (6 / k)); w += q; for (let s = 0; s < 3; s++) c[s] += b.color[s] * q; }
+    for (const b of B) { const q = Math.exp(-one(b, x, y, z) * (30 / k)); w += q; for (let s = 0; s < 3; s++) c[s] += b.color[s] * q; }
     C.push(c[0] / w, c[1] / w, c[2] / w);
   }
   const quad = (a: number, b: number, c: number, d: number, flip: boolean) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; flip ? I.push(a, c, b, b, c, d) : I.push(a, b, c, b, d, c); };

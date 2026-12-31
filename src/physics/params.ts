@@ -52,7 +52,7 @@ export const P = {
   // linearised roll dynamics about the contact line: ω² ≈ (m·h/I_c)·g·kp, 2ζω ≈ (m·h/I_c)·kd.
   steerKp: 1.9, steerKd: 7.4,
   leanKp: 26, leanKd: 10,       // low-speed torque assist (walking pace only) — rad/s² per rad
-  maxLeanRate: 2.4,             // rad/s — how fast a rider can flick the bike over
+  maxLeanRate: 3.4,             // rad/s — how fast a rider can flick the bike over
   maxLeanAccel: 22,             // rad/s² cap on the balance assist
   maxLeanDeg: 52,
   airPitchAccel: 11, airYawAccel: 9, airRollAccel: 7,   // rad/s²

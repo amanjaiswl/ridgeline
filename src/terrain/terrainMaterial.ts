@@ -18,8 +18,13 @@ Surf sampleLayer(int l, vec2 uv, vec2 dx, vec2 dy, float nearW) {
   vec2 uc = uv * C + 0.31;
   vec3 a = textureGrad(uAlb, vec3(uc, L), dx * C, dy * C).rgb / uMean[l];
   vec4 q = textureGrad(uNha, vec3(uc, L), dx * C, dy * C);
+  if (nearW < 0.99) { // far away even the 7× tile shows as a grid: break it with the same scan at 40×
+    vec2 uf = vec2(uv.x * 0.8 + uv.y * 0.6, uv.y * 0.8 - uv.x * 0.6) * 0.0243 + 0.7;
+    vec3 far = textureGrad(uAlb, vec3(uf, L), dx * 0.0243, dy * 0.0243).rgb / uMean[l];
+    a = mix(sqrt(a) * mix(vec3(1.0), far, 0.85), a, nearW);
+  }
   if (nearW > 0.01) {
-    float k = textureLod(uNoise, uv * 0.023 + L * 0.17, 0.0).b * 9.0, i = floor(k), f = fract(k);
+    float k = l == 4 ? textureLod(uNoise, uv * 0.047 + 0.68, 0.0).b * 38.0 : textureLod(uNoise, uv * 0.023 + L * 0.17, 0.0).b * 9.0, i = floor(k), f = fract(k);
     vec2 oa = sin(vec2(3.0, 7.0) * i), ob = sin(vec2(3.0, 7.0) * (i + 1.0));
     float bl = smoothstep(0.35, 0.65, f);
     vec3 an = vec3(0.0); vec4 qn = vec4(0.0);
@@ -43,6 +48,7 @@ Tex3 sampleWorld(int l, vec3 P, vec3 dPx, vec3 dPy, vec3 Ng, float nearW, float 
   }
   // walls: biplanar, v = height so the scanned bedding stays level; one plane wherever it clearly dominates
   vec2 bw = Ng.xz * Ng.xz; bw = bw * bw + 1e-5; bw /= bw.x + bw.y; bw = smoothstep(0.25, 0.75, bw);
+  nearW *= 1.0 - smoothstep(16.0, 42.0, distance(cameraPosition, P)); // wall scans have strong cracks: hand over to the large form sooner
   float sx = Ng.x >= 0.0 ? -1.0 : 1.0, sz = Ng.z >= 0.0 ? 1.0 : -1.0;
   Surf s1 = Surf(vec3(0.0), vec2(0.0), 0.0, 0.0), s2 = Surf(vec3(0.0), vec2(0.0), 0.0, 0.0);
   if (bw.x > 0.01) s1 = sampleLayer(4, vec2(P.z * sx, P.y) * sc, vec2(dPx.z * sx, dPx.y) * sc, vec2(dPy.z * sx, dPy.y) * sc, nearW);
@@ -63,6 +69,8 @@ vec3 tNw; float tAO;
   vec4 nzL = texture2D(uNoise, P.xz / 1180.0 + 0.37), nzM = texture2D(uNoise, P.xz / 97.0), nzS = texture2D(uNoise, P.xz / 8.7);
   float slope = 1.0 - Ng.y;
   float cliff = smoothstep(0.20, 0.42, slope + (nzM.r - 0.5) * 0.16);
+  // smooth normals tip over at a ledge before the ground does: never project a wall onto a flat facet
+  cliff *= 1.0 - smoothstep(0.80, 0.93, abs(normalize(cross(dPx, dPy)).y));
   vec3 base = vCol * vCol;
   base *= 0.72 + 0.56 * mix(nzL.r, nzM.g, 0.45);
   base = mix(base, base * vec3(1.10, 0.93, 0.80), nzL.g);
@@ -71,7 +79,8 @@ vec3 tNw; float tAO;
   float rockness = clamp(1.0 - vMat.x - vMat.y, 0.0, 1.0);
   float warp = (nzL.b - 0.5) * 16.0 + (nzM.b - 0.5) * 2.6;
   vec4 st = texture2D(uStrata, vec2(0.5, (P.y + warp) / 96.0));
-  base *= mix(vec3(1.0), st.rgb * 2.0, max(rockness * 0.55, cliff));
+  // beds pinch out and fade along the wall instead of ruling lines across the map
+  base *= mix(vec3(1.0), st.rgb * 3.0, max(rockness * 0.55, cliff) * (0.35 + 0.65 * smoothstep(0.32, 0.62, nzL.a * 0.5 + nzM.a * 0.5)));
   // desert varnish: dark mineral streaks running down the walls
   if (cliff > 0.02) {
     vec2 bw = Ng.xz * Ng.xz; bw /= bw.x + bw.y + 1e-5;
@@ -121,6 +130,8 @@ vec3 tNw; float tAO;
     float ba = max(ha - m, 0.0), bb = max(hb - m, 0.0), t = bb / (ba + bb);
     A.a = mix(A.a, B.a, t); A.n = normalize(mix(A.n, B.n, t)); A.ao = mix(A.ao, B.ao, t);
   }
+  // the scans carry lichen and iron-stain hues from other places: keep their light and dark, take colour from this canyon
+  A.a = mix(vec3(dot(A.a, vec3(0.30, 0.59, 0.11))), A.a, 0.35);
   A.n = normalize(mix(A.n, Ng, worn * 0.35));
   diffuseColor.rgb = clamp(base * mix(vec3(1.0), A.a, 0.9), 0.012, 0.62);
   tNw = A.n;
@@ -132,19 +143,19 @@ export const farShadow = (vis: string) => THREE.ShaderChunk.lights_fragment_begi
   'getDirectionalLightInfo( directionalLight, directLight );',
   `getDirectionalLightInfo( directionalLight, directLight );\ndirectLight.color *= mix(1.0, ${vis}, smoothstep(${(SHADOW_REACH * 0.75).toFixed(1)}, ${(SHADOW_REACH * 1.25).toFixed(1)}, length(vViewPosition)));`);
 
-export function makeTerrainMaterial(rider: { value: THREE.Vector3 }, mode: 'near' | 'backdrop' | 'backdrop-hole', holeRadius: number) {
+export function makeTerrainMaterial(rider: { value: THREE.Vector3 }, mode: 'near' | 'backdrop' | 'backdrop-hole', hole: { value: number } = { value: 0 }) {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
   m.customProgramCacheKey = () => 'terrain-' + mode;
   m.onBeforeCompile = shader => {
-    shader.uniforms.uRider = rider;
+    shader.uniforms.uRider = rider; shader.uniforms.uHole = hole;
     Object.assign(shader.uniforms, terrainTexUniforms);
     const decl = `varying vec3 vCol; varying vec4 vMat; varying vec4 vLight; varying vec2 vTrail; varying vec3 vWorldPos; varying vec3 vWN;\n${mode === 'near' ? '' : '#define BACKDROP\n'}`;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec4 aCol; attribute vec4 aMat; attribute vec4 aLight; attribute vec2 aTrail;\n${decl}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldPos = (modelMatrix * vec4(position, 1.0)).xyz; vWN = normal; vCol = aCol.rgb; vMat = aMat; vLight = aLight; vTrail = aTrail;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${decl}uniform vec3 uRider;\n${SAMPLING}`)
-      .replace('#include <color_fragment>', FRAG_SURFACE(mode === 'backdrop-hole' ? `if (distance(P.xz, uRider.xz) < ${holeRadius.toFixed(1)}) discard;` : ''))
+      .replace('#include <common>', `#include <common>\n${decl}uniform vec3 uRider; uniform float uHole;\n${SAMPLING}`)
+      .replace('#include <color_fragment>', FRAG_SURFACE(mode === 'backdrop-hole' ? 'if (distance(P.xz, uRider.xz) < uHole) discard;' : ''))
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(tNw, 0.0)).xyz);')
       .replace('#include <lights_fragment_begin>', farShadow('vLight.x'))
       .replace('#include <aomap_fragment>', `
@@ -175,6 +186,7 @@ vec3 rNw = normalize(vWN);
   float nw = 1.0 - smoothstep(18.0, 50.0, length(vViewPosition));
   vec3 rdx = dFdx(vWorldPos), rdy = dFdy(vWorldPos);
   Tex3 t = sampleWorld(rNw.y > 0.72 ? 3 : 4, vWorldPos, rdx, rdy, rNw, nw, 1.0);
+  t.a = mix(vec3(dot(t.a, vec3(0.30, 0.59, 0.11))), t.a, 0.35);
   diffuseColor.rgb = clamp(diffuseColor.rgb * t.a * 1.05, 0.012, 0.6);
   rNw = t.n;
 }`)

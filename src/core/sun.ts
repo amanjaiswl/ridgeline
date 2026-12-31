@@ -1,5 +1,5 @@
 /** The fixed golden-hour sun, shared by the renderer and the terrain light bake (worker). */
-export const SUN = { elevationDeg: 13, azimuthDeg: 235 };
+export const SUN = { elevationDeg: 17, azimuthDeg: 258 };
 
 /** Unit vector toward the sun (three.js setFromSphericalCoords convention). */
 export function sunDirection(): [number, number, number] {

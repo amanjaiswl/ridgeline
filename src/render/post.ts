@@ -20,7 +20,7 @@ vec3 agx(vec3 v) {
   vec3 x2 = v * v, x4 = x2 * x2;
   v = 15.5 * x4 * x2 - 40.14 * x4 * v + 31.96 * x4 - 6.868 * x2 * v + 0.4298 * x2 + 0.1191 * v - 0.00232;
   float l = luma(v);
-  v = pow(max(v, 0.0), vec3(1.28)) * vec3(1.03, 1.0, 0.97);
+  v = pow(max(v, 0.0), vec3(1.36)) * vec3(1.02, 1.0, 0.97);
   v = l + uSaturation * (v - l);
   return max(O * v, 0.0);
 }
@@ -57,8 +57,8 @@ void main() {
 export class Post {
   readonly uniforms = {
     tDiffuse: { value: null as THREE.Texture | null }, tBloom: { value: null as THREE.Texture | null }, uTexel: { value: new THREE.Vector2() },
-    uTime: { value: 0 }, uDistort: { value: 0.2 }, uCA: { value: 0.0016 }, uVignette: { value: 0.38 }, uGrain: { value: 0.022 }, uSpeedBlur: { value: 0 },
-    uSaturation: { value: 1.12 }, uAspect: { value: 1.6 }, uExposure: { value: 1.25 }, uBloom: { value: 0.07 }, uSharpen: { value: 0.55 }, uFade: { value: 1 },
+    uTime: { value: 0 }, uDistort: { value: 0.2 }, uCA: { value: 0.0006 }, uVignette: { value: 0.38 }, uGrain: { value: 0.022 }, uSpeedBlur: { value: 0 },
+    uSaturation: { value: 1.15 }, uAspect: { value: 1.6 }, uExposure: { value: 1.32 }, uBloom: { value: 0.07 }, uSharpen: { value: 0.55 }, uFade: { value: 1 },
   };
   private target!: THREE.WebGLRenderTarget;
   private small: THREE.WebGLRenderTarget[] = [];

@@ -1,6 +1,7 @@
 // Real-GPU benchmark + screenshots. On WSL run it with WINDOWS node so Chrome uses the real driver (ANGLE/D3D11):
-//   WSLENV=SECS:W:H:DPR:Q:UNCAPPED /mnt/d/node.exe scripts/bench.mjs http://localhost:4173/ out
+//   WSLENV=SECS:W:H:DPR:Q:UNCAPPED:RIDE /mnt/d/node.exe scripts/bench.mjs http://localhost:4173/ out
 // Usage: node scripts/bench.mjs <url> <outDir> [checkpoint,checkpoint,…]   (−1 = start gate)
+// RIDE=40: instead of sampling stops, the autopilot rides that many seconds on from the first stop, with full-page shots.
 // Env: W/H viewport, DPR, SECS per stop, Q quality query (e.g. "q=low").
 import { chromium } from 'playwright-core';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -48,8 +49,37 @@ console.log('ready after', ((Date.now() - t0) / 1000).toFixed(1), 's');
 await page.evaluate(() => { window.__long = []; new PerformanceObserver(l => { for (const e of l.getEntries()) window.__long.push(Math.round(e.duration)); }).observe({ type: 'longtask' }); });
 await page.waitForTimeout(1500);
 await shot('menu');
+if (process.env.RIDE) await page.screenshot({ path: join(out, 'menu-ui.png') });
+await page.evaluate(() => window.__long.splice(0));
 await page.click("#ride"); await page.waitForTimeout(2700);
 await page.keyboard.down('KeyW');
+if (process.env.RIDE) {
+  await page.evaluate(i => {
+    const g = window.__ridgeline; g.autopilot.on = true; if (i >= 0) g.goto(i);
+    const r = window.__ride = { d: [], slow: [], hole: 1e9, crashes: [], was: '', waits: 0 }; let last = performance.now(); const t0 = last;
+    const f = () => { const n = performance.now(), dt = n - last; last = n;
+      if (n - t0 > 1500 && !(window.__hold > n)) { r.d.push(dt); if (dt > 34) r.slow.push([Math.round(g.race.s), Math.round(dt)]); r.hole = Math.min(r.hole, g.terrain.holeRadius); if (!g.terrain.collidersReadyAt(g.bike.pos.x, g.bike.pos.z)) r.waits++; }
+      if (g.race.state !== r.was) { r.was = g.race.state; if (r.was === 'crashed') r.crashes.push([Math.round(g.race.s), g.race.crashReason]); }
+      requestAnimationFrame(f); }; f();
+  }, stops[0]);
+  const n = 5, part = (Number(process.env.RIDE) * 1000) / n;
+  for (let i = 0; i < n; i++) {
+    if (i === n - 2) await page.keyboard.press('KeyV');
+    await page.waitForTimeout(part);
+    await page.evaluate(() => { window.__hold = Infinity; });
+    await page.screenshot({ path: join(out, `ride${i}.png`) });
+    await page.evaluate(() => { window.__hold = performance.now() + 700; });
+  }
+  console.log('ride', JSON.stringify(await page.evaluate(() => { const g = window.__ridgeline, r = window.__ride, d = r.d.sort((a, b) => a - b), q = p => +d[Math.floor((d.length - 1) * p)].toFixed(1);
+    return { fps: +(1000 * d.length / d.reduce((a, b) => a + b, 0)).toFixed(1), p50: q(.5), p95: q(.95), p99: q(.99), max: q(1), s: Math.round(g.race.s), minHole: Math.round(r.hole), waitedForGround: r.waits, crashes: r.crashes, slow: r.slow.slice(0, 20), perf: g.perf() }; })));
+  await page.evaluate(() => window.__ridgeline.race.crash('Over the bars')); await page.waitForTimeout(1100);
+  await page.screenshot({ path: join(out, 'crash.png') });
+  await page.keyboard.press('KeyR'); await page.waitForTimeout(600); await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+  await page.screenshot({ path: join(out, 'pause.png') });
+  await page.click('#pause-settings'); await page.waitForTimeout(300);
+  await page.screenshot({ path: join(out, 'settings.png') });
+  stops.length = 0;
+}
 for (const cp of stops) {
   await page.evaluate(i => { const r = window.__ridgeline; r.autopilot && (r.autopilot.on = true); r.goto ? r.goto(i) : (r.race.lastCheckpoint = i, r.race.respawn()); }, cp);
   await page.waitForTimeout(2500);

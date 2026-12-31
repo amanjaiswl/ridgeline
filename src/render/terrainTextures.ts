@@ -92,18 +92,18 @@ function noiseTexture() {
 
 /**
  * A 96 m stratigraphic column: beds of very different thickness, mostly close neighbours in colour, a rare
- * bleached one, with thin shaded partings where softer layers have weathered back. rgb = tint/2, a = parting.
+ * bleached one, with thin shaded partings where softer layers have weathered back. rgb = tint/3, a = parting.
  */
 function strataTexture() {
   const N = 1024, out = new Uint8Array(N * 4), rnd = mulberry32(1905);
   let y = 0;
   while (y < N) {
     const thick = Math.floor(8 + Math.pow(rnd(), 2.2) * 110), kind = rnd();
-    const t: [number, number, number] = kind > 0.93 ? [1.3, 1.5, 1.6] : kind > 0.7 ? [1.12, 1.06, 0.98] : kind > 0.3 ? [0.98, 0.93, 0.9] : [0.76, 0.68, 0.68];
+    const t: [number, number, number] = kind > 0.80 ? [1.22, 1.85, 2.45] : kind > 0.62 ? [1.12, 1.22, 1.22] : kind > 0.3 ? [0.98, 0.93, 0.9] : [0.76, 0.68, 0.68];
     const tone = 0.93 + rnd() * 0.14;
     for (let k = 0; k < thick && y < N; k++, y++) {
       const lam = 0.96 + 0.08 * rnd(), edge = Math.min(k, thick - 1 - k), part = k < 3 ? 0.62 + 0.12 * k : 1;
-      for (let c = 0; c < 3; c++) out[y * 4 + c] = Math.min(255, 127 * t[c] * tone * lam * part);
+      for (let c = 0; c < 3; c++) out[y * 4 + c] = Math.min(255, 85 * t[c] * tone * lam * part);
       out[y * 4 + 3] = edge < 3 ? 255 : 0;
     }
   }

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 export const HAZE_GLSL = /* glsl */ `
 vec3 hazeColor(float sunDot) {
   float s = sunDot * 0.5 + 0.5;
-  vec3 c = mix(vec3(0.46, 0.55, 0.66), vec3(0.95, 0.76, 0.58), s * s);     // cool away from the sun, warm toward it
+  vec3 c = mix(vec3(0.44, 0.55, 0.66), vec3(0.98, 0.80, 0.62), s * s);     // cool away from the sun, warm toward it
   return c + vec3(1.00, 0.62, 0.32) * (0.75 * pow(max(sunDot, 0.0), 10.0) + 0.9 * pow(max(sunDot, 0.0), 60.0));
 }`;
 

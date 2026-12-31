@@ -80,6 +80,9 @@ async function main() {
 
   // ---------- sizing: canvas ≤ native, 3D render ≤ quality budget × adaptive scale ----------
   let minScale = 0.5;
+  let fullK = 1;
+  /** Only the 3D render target follows the adaptive scale; touching the canvas would throw its buffer away. */
+  const resize3d = () => { const k = fullK * Math.max(adaptive.scale, minScale); post.setSize(innerWidth * k, innerHeight * k, quality.samples); };
   function resize() {
     const css = innerWidth * innerHeight, dpr = Math.min(devicePixelRatio, 2);
     const outMP = Math.min((css * dpr * dpr) / 1e6, Math.max(quality.maxMP * 1.5, 1.3));
@@ -87,8 +90,8 @@ async function main() {
     renderer.setSize(innerWidth, innerHeight, false);
     const mp = Math.min(outMP, quality.maxMP);
     minScale = Math.min(1, Math.sqrt(quality.minMP / mp));
-    const k = Math.sqrt((mp * 1e6) / css) * Math.max(adaptive.scale, minScale);
-    post.setSize(innerWidth * k, innerHeight * k, quality.samples);
+    fullK = Math.sqrt((mp * 1e6) / css);
+    resize3d();
     helmet.camera.aspect = innerWidth / innerHeight;
     helmet.camera.updateProjectionMatrix();
   }
@@ -102,6 +105,10 @@ async function main() {
   }
   applyQuality();
   addEventListener('resize', resize);
+  (navigator as any).getBattery?.().then((b: any) => {
+    const f = () => { adaptive.ceiling = b.charging ? 1 : 0.82; };
+    f(); b.addEventListener('chargingchange', f);
+  }).catch(() => {});
 
   // ---------- rider at the start gate ----------
   const startS = course.startS;
@@ -141,7 +148,7 @@ async function main() {
       input.rumble(1, 1, 400);
     },
     finished: (ms, best) => {
-      hud.finish(ms, best, [`Top speed ${Math.round(race.topSpeed * 3.6)} km/h`, `${race.airSeconds.toFixed(1)} s in the air`, race.crashes ? `${race.crashes} ${race.crashes === 1 ? 'crash' : 'crashes'}` : 'No crashes', race.trickScore ? `${race.trickScore} trick points` : ''].filter(Boolean).join(', '));
+      hud.finish(ms, best, [`Top speed ${Math.round(race.topSpeed * 3.6)} km/h`, `${race.airSeconds.toFixed(1)} s in the air`, race.crashes ? `${race.crashes} ${race.crashes === 1 ? 'crash' : 'crashes'}` : 'no crashes', race.trickScore ? `${race.trickScore} trick points` : ''].filter(Boolean).join(', '));
       audio.beep(660, 0.12); setTimeout(() => audio.beep(990, 0.3), 130);
       setCamera('chase', false);
       setTimeout(() => { if (race.state === 'finished') setState('finished'); }, 1400);
@@ -156,7 +163,7 @@ async function main() {
     $('pause').classList.toggle('hidden', m !== 'paused');
     $('finish').classList.toggle('hidden', m !== 'finished');
     $('settings').classList.add('hidden');
-    $('hud').classList.toggle('hidden', m === 'menu' || m === 'finished');
+    $('hud').classList.toggle('hidden', m === 'menu' || m === 'finished' || m === 'paused');
     if (m === 'paused') $('resume').focus(); if (m === 'finished') $('again').focus(); if (m === 'menu') $('ride').focus();
     if (m === 'menu' || m === 'paused' || m === 'finished') audio.quiet(true); else audio.quiet(false);
   }
@@ -328,7 +335,7 @@ async function main() {
     adaptive.begin();
     post.render(scene, helmet.camera, dt, smoothstep(11, 25, bike.speed) * blurSetting * (helmet.mode === 'fp' ? 1 : 0.5) * (mode === 'play' ? 1 : 0));
     adaptive.end();
-    if (ready && adaptive.update(rawDt, minScale)) resize();
+    if (ready && adaptive.update(rawDt, minScale)) resize3d();
 
     fpsAvg += (1 / Math.max(rawDt, 1e-3) - fpsAvg) * 0.05;
     if (now - fpsShown > 500) { fpsShown = now; hud.fps(`${Math.round(fpsAvg)} fps  ${adaptive.gpuMs ? adaptive.gpuMs.toFixed(1) + ' ms gpu  ' : ''}${post.sceneTarget.width}×${post.sceneTarget.height}`); }
@@ -336,7 +343,7 @@ async function main() {
 
   (window as any).__ridgeline = {
     bike, race, course, terrain, helmet, world, autopilot, adaptive, env, post, renderer, scene,
-    perf: () => ({ gpu: +adaptive.gpuMs.toFixed(1), scale: +adaptive.scale.toFixed(2), w: post.sceneTarget.width, h: post.sceneTarget.height, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }),
+    perf: () => ({ gpu: +adaptive.gpuMs.toFixed(1), scale: +adaptive.scale.toFixed(2), w: post.sceneTarget.width, h: post.sceneTarget.height, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, hole: Math.round(terrain.holeRadius) }),
     goto: (cp: number) => { race.lastCheckpoint = cp; race.respawn(); remount(); },
   };
 
@@ -356,21 +363,26 @@ async function main() {
   setProgress(0.85);
   world.step();
   // compile every shader now (Direct3D compiles are slow): including things the first frames don't show
-  setCamera('title');
+  iPos.copy(bike.pos); iQuat.copy(bike.quat); setCamera('title');
   helmet.update(0.016, { pos: iPos, quat: iQuat, fwd: iFwd, focus: iPos, vel: bike.vel, speed: 0, lean: 0, yawRate: 0, grounded: true, crouch: 0, roughness: 0 });
   const warm = terrain.warmupObjects(); warm.forEach(o => scene.add(o));
   renderer.setRenderTarget(post.sceneTarget);
   await renderer.compileAsync(scene, helmet.camera);
   renderer.setRenderTarget(null);
   setProgress(0.97);
+  audio.prepare();
   env.follow(iPos, iFwd);
+  // draw everything once, seen or not, so every buffer is already on the GPU when the camera first turns to it
+  const culled: THREE.Object3D[] = [];
+  scene.traverse(o => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
   viewmodel.setView('fp'); post.render(scene, helmet.camera, 0.016, 0); // touch the shadow-only variants too
   viewmodel.setView('third'); post.render(scene, helmet.camera, 0.016, 0);
+  culled.forEach(o => { o.frustumCulled = true; });
   warm.forEach(o => scene.remove(o));
   gl.finish();
   setProgress(1);
   showBest();
-  ready = true;
+  ready = true; terrain.gentle = true;
   $('ride-label').textContent = 'Ride';
   ($('ride') as HTMLButtonElement).disabled = false; $('ride').focus();
   last = performance.now();

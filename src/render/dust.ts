@@ -42,7 +42,7 @@ void main() { vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; float t =
     while (this.carry > 1) { this.carry--; this.emit(at, this.tmp.copy(vel).multiplyScalar(0.12).setY(0.35), 1.1, size, alpha, 1.1 + Math.random() * 0.9); }
   }
   burst(at: THREE.Vector3, vel: THREE.Vector3, k: number) {
-    for (let i = 0; i < 14 + k * 34; i++) this.emit(at, this.tmp.copy(vel).multiplyScalar(0.25 + Math.random() * 0.25).setY(0.3), 3.2 + k * 2, 0.35 + Math.random() * 0.5, 0.3, 1.2 + Math.random());
+    for (let i = 0; i < 10 + k * 22; i++) this.emit(at, this.tmp.copy(vel).multiplyScalar(0.25 + Math.random() * 0.25).setY(0.3), 3.2 + k * 2, 0.35 + Math.random() * 0.5, 0.17, 1.0 + Math.random());
   }
   private tmp = new THREE.Vector3();
 

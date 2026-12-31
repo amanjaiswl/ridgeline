@@ -30,11 +30,13 @@ export class AdaptiveResolution {
   scale = 1;
   gpuMs = 0;
   enabled = true;
+  /** Highest scale allowed. Laptops on battery get their graphics power cut after a few seconds, so start them lighter. */
+  ceiling = 1;
   private ext: any;
   private pending: WebGLQuery[] = [];
   private active: WebGLQuery | null = null;
   private cool = 0.5;
-  private slow = 0; private frames = 0;
+  private slow = 0; private frames = 0; private over = 0; private under = 0;
 
   constructor(private gl: WebGL2RenderingContext, private budgetMs = 13.2) { this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); }
 
@@ -56,15 +58,24 @@ export class AdaptiveResolution {
     if (!this.enabled) return false;
     this.cool -= dt; this.frames++;
     if (dt > 0.0195) this.slow++;
+    // power or heat throttling can triple the cost in an instant: don't wait for the trend
+    if (this.gpuMs > this.budgetMs * 1.35 && this.cool <= 0 && this.scale > min + 0.02) {
+      this.scale = Math.max(min, this.scale * Math.max(0.7, Math.sqrt((0.85 * this.budgetMs) / this.gpuMs)));
+      this.gpuMs *= 0.75; this.cool = 0.25; this.frames = this.slow = this.over = this.under = 0;
+      return true;
+    }
+    if (this.scale > this.ceiling + 0.02) { this.scale = this.ceiling; return true; }
     if (this.cool > 0 || this.frames < 30) return false;
     const missed = this.slow / this.frames; this.frames = this.slow = 0;
     let want = this.scale;
     if (this.gpuMs > 0) {
       const load = this.gpuMs / this.budgetMs;
-      if (load > 1.04 || load < 0.8) want = this.scale * Math.sqrt(0.93 / load); // cost ∝ pixels ∝ scale²
+      // one busy moment isn't a trend: drop after ~1 s over budget, climb back only after ~4 s with room to spare
+      this.over = load > 1.04 ? this.over + 1 : 0; this.under = load < 0.78 ? this.under + 1 : 0;
+      if (this.over >= 2 || this.under >= 8) { want = this.scale * Math.sqrt(0.92 / load); this.over = this.under = 0; } // cost ∝ pixels ∝ scale²
     } else if (missed > 0.3) want = this.scale * 0.88;
     else if (missed < 0.02) want = this.scale * 1.04;
-    want = Math.min(1, Math.max(min, Math.min(want, this.scale * 1.12)));
+    want = Math.min(this.ceiling, Math.max(min, Math.min(want, this.scale * 1.12)));
     if (Math.abs(want - this.scale) < 0.025) return false;
     this.scale = want; this.cool = 0.7;
     return true;

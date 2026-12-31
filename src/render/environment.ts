@@ -23,8 +23,8 @@ export class Environment {
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
     sc.left = -SHADOW_REACH; sc.right = SHADOW_REACH; sc.top = SHADOW_REACH; sc.bottom = -SHADOW_REACH; sc.near = 1; sc.far = 320;
-    this.sun.shadow.bias = -0.0006;
-    this.sun.shadow.normalBias = 0.035;
+    this.sun.shadow.bias = -0.0008;
+    this.sun.shadow.normalBias = 0.11;
     this.sun.shadow.radius = 1.6;
     this.sun.target = this.target;
     scene.add(this.sun, this.target);

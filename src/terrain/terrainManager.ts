@@ -65,9 +65,11 @@ export class TerrainManager {
   density = 1;
   backdropReady = false;
   private rider = { value: new THREE.Vector3() };
-  private material = makeTerrainMaterial(this.rider, 'near', 0);
-  private backdropFull = makeTerrainMaterial(this.rider, 'backdrop', 0);
-  private backdropHole = makeTerrainMaterial(this.rider, 'backdrop-hole', BACKDROP_HOLE);
+  private material = makeTerrainMaterial(this.rider, 'near');
+  private backdropFull = makeTerrainMaterial(this.rider, 'backdrop');
+  /** radius inside which the coarse far country is cut away: never wider than the detail that replaces it */
+  private hole = { value: 0 };
+  private backdropHole = makeTerrainMaterial(this.rider, 'backdrop-hole', this.hole);
   private rockMat = makeRockMaterial();
   private kit = makePropKit();
   private grass = new NearLayer(this.kit.grass, this.kit.grassMat, 5000, GRASS_RANGE, 'grass');
@@ -81,7 +83,7 @@ export class TerrainManager {
   private nextId = 1;
   private inflight = new Map<number, Chunk>();
   private received: ChunkData[] = [];
-  private queue: { chunk: Chunk; lod: number }[] = [];
+  private queue: { chunk: Chunk; lod: number; d: number }[] = [];
   private backdropReq: BackdropRequest | null = null;
   private backdrop: { mesh: THREE.Mesh; x: number; z: number; size: number }[] = [];
   private cell = '';
@@ -102,8 +104,12 @@ export class TerrainManager {
 
   requestBackdrop(cx: number, cz: number) { this.backdropReq = { id: 0, backdrop: { cx, cz } }; }
 
+  /** While riding, streaming runs on one core (two when solid ground is needed soon): on a laptop CPU work eats the
+   *  graphics chip's power budget. A chunk takes ~0.5 s and full detail is requested 200 m ahead, so one keeps up. */
+  gentle = false;
   private pump() {
     for (let i = 0; i < this.workers.length; i++) {
+      if (this.gentle && this.busy.filter(Boolean).length >= (this.queue[0]?.lod === 0 && this.queue[0].d < 130 ? 2 : 1)) break;
       if (this.busy[i]) continue;
       if (this.backdropReq) { this.busy[i] = true; this.workers[i].postMessage(this.backdropReq); this.backdropReq = null; continue; }
       const item = this.queue.shift();
@@ -165,10 +171,13 @@ export class TerrainManager {
   /** Tiles fully under the streamed terrain are skipped; only the few on the seam pay for per-pixel discard. */
   private updateBackdrop() {
     const p = this.rider.value;
+    let hole = BACKDROP_HOLE;
+    for (const c of this.chunks.values()) if (c.lod === -1) hole = Math.min(hole, Math.hypot(Math.max(c.ix * CHUNK - p.x, 0, p.x - (c.ix + 1) * CHUNK), Math.max(c.iz * CHUNK - p.z, 0, p.z - (c.iz + 1) * CHUNK)));
+    this.hole.value = hole;
     for (const b of this.backdrop) {
       const fx = Math.max(Math.abs(b.x - p.x), Math.abs(b.x + b.size - p.x)), fz = Math.max(Math.abs(b.z - p.z), Math.abs(b.z + b.size - p.z));
       const nx = Math.max(b.x - p.x, 0, p.x - b.x - b.size), nz = Math.max(b.z - p.z, 0, p.z - b.z - b.size);
-      b.mesh.visible = Math.hypot(fx, fz) > BACKDROP_HOLE;
+      b.mesh.visible = Math.hypot(fx, fz) > hole;
       b.mesh.material = Math.hypot(nx, nz) > BACKDROP_HOLE + 200 ? this.backdropFull : this.backdropHole;
     }
   }
@@ -209,6 +218,7 @@ export class TerrainManager {
   update(rider: THREE.Vector3) {
     this.rider.value.copy(rider);
     // at most one full-resolution chunk goes to the GPU per frame
+    const arrived = this.received.length > 0;
     for (let heavy = 0; this.received.length && heavy < 1;) { const d = this.received.shift()!; if (d.seg === LODS[0].seg) heavy++; this.receive(d); }
 
     const cx = Math.floor(rider.x / CHUNK), cz = Math.floor(rider.z / CHUNK);
@@ -235,11 +245,12 @@ export class TerrainManager {
         if (c.colliders && d > COLLIDER_DIST + 60) this.dropCollider(c);
       }
       reqs.sort((a, b) => a.d - b.d);
-      this.queue = reqs.map(r => ({ chunk: r.chunk, lod: r.lod }));
+      this.queue = reqs;
       for (const [key, c] of this.chunks) if (!wanted.has(key)) { this.dropMesh(c); this.dropCollider(c); this.chunks.delete(key); }
       this.updateBackdrop();
       this.pump();
     }
+    if (arrived || this.hole.value < BACKDROP_HOLE) this.updateBackdrop();
     if (this.nearDirty || this.lastFill.distanceToSquared(rider) > 64) {
       this.nearDirty = false; this.lastFill.copy(rider);
       this.grass.refill(this.chunks.values(), rider, this.density);
@@ -274,5 +285,6 @@ export class TerrainManager {
   }
 
   get pendingCount() { return this.queue.length + this.inflight.size + this.received.length; }
+  get holeRadius() { return this.hole.value; }
   get chunkCount() { return this.chunks.size; }
 }

@@ -63,12 +63,17 @@ Outdoor 3-light (iq): sun·shadow (warm penumbra `pow(sha, vec3(1,1.2,1.5))`), s
 Normal-epsilon grows with distance (Seascape idea): detail normals fade to 0 by ~40 m; far terrain gets *stronger* macro normals.
 
 ## Project conventions
-- Terrain material: `src/terrain/terrainManager.ts` → `makeTerrainMaterial` (MeshStandardMaterial + onBeforeCompile).
-  Textures: `src/render/terrainTextures.ts` packs `public/textures/<asset>/{diff,nor_gl,arm}.jpg` into 3 DataArrayTextures.
-  Layer order = `ASSETS` in `scripts/fetch-textures.mjs`: 0 trail, 1 sand, 2 ledge/strata, 3 slickrock, 4 cliff.
-- Per-vertex macro colour (`terrainColor` in `src/terrain/heightfield.ts`) is the art direction; textures are calibrated to it:
-  `albedo = macro * tex / texMean`. Per-vertex layer weights `aMat` = (trail, sand, ledge, slickrock); cliff from slope in-shader.
-- Physics collides with the CPU heightfield: **visual-only detail goes in normal maps, never in heights** (collider micro-relief
-  must stay below suspension sag ≈ 4 cm or tyres skip).
-- Verify looks with `npm run build && node scripts/smoke.mjs http://localhost:4173/ <outDir>` and read the PNGs
-  (swiftshader: fps not representative). Compare against reference photos, not the last build.
+- Budget: 60 fps on an Intel Iris Xe. At most two photo layers per pixel, one merged lens/tonemap pass (`src/render/post.ts`: AgX + sRGB,
+  so the renderer itself stays NoToneMapping), Lambert terrain, R11F_G11F_B10F target. Tiers and adaptive scale: `src/core/quality.ts`.
+- Terrain shader: `src/terrain/terrainMaterial.ts` (near / backdrop / backdrop-hole). Textures: `src/render/terrainTextures.ts`.
+  Layer order = `ASSETS` in `scripts/fetch-textures.mjs`: 0 trail, 1 sand, 2 ledge, 3 slickrock, 4 cliff. Natural scans only: "pavement"
+  and "wall" scans show masonry joints.
+- `installAtmosphere()` replaces three's fog chunks and must run before any material compiles. Only lit materials may use fog:
+  give Basic/Shader materials `fog: false`, or they fail to compile.
+- `SAMPLING` is injected before three's varyings exist: inside it use `distance(cameraPosition, P)`, not `vViewPosition`.
+- Macro colour (`terrainColor` in `src/terrain/heightfield.ts`) is the art direction; scans contribute light/dark, hue is mostly removed.
+- Everything on screen during a ride must be compiled AND drawn once behind the loading bar (`main.ts` warm-up), or Direct3D stalls.
+- Physics collides with the CPU heightfield: **visual-only detail goes in normal maps, never in heights** (micro-relief < 4 cm).
+- Verify on the REAL GPU: `npm run build && npx vite preview`, then WINDOWS node (command at the top of `scripts/bench.mjs`; `RIDE=40` rides
+  continuously and takes full-page shots). Linux Chromium renders black on this GPU, swiftshader fps means nothing. Read the
+  `errors:` line: a broken shader still reports a great frame rate. Check whether the laptop is on battery: it cuts GPU power ~3×.

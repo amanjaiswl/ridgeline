@@ -29,7 +29,7 @@ export class Input {
     const left = this.k('KeyA'), right = this.k('KeyD');
     const target = (right ? 1 : 0) - (left ? 1 : 0);
     // ramp: fast attack, faster release
-    const rate = target === 0 ? 7 : Math.sign(target) !== Math.sign(this.steerKey) ? 9 : 3.2;
+    const rate = target === 0 ? 9 : Math.sign(target) !== Math.sign(this.steerKey) ? 18 : 5;
     this.steerKey += clamp(target - this.steerKey, -rate * dt, rate * dt);
     r.steer = this.steerKey;
     r.pedal = this.k('KeyW') ? 1 : 0;
