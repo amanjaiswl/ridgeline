@@ -56,7 +56,7 @@ export class Terrain {
     // bedding: sheer risers + benches (Entrada/Navajo sets of ~4-9 m), bed thickness wanders a little
     if (strata > 0) {
       const bed = 6.5 + 2.0 * this.n2.n(x / 300, z / 300);
-      nat = lerp(nat, terrace(nat + 2.5 * this.n3.n(x / 90, z / 90), bed, 0.85), strata);
+      nat = lerp(nat, terrace(nat + 2.5 * this.n3.n(x / 90, z / 90), bed, 0.62), strata); // risers a 1 m grid can still resolve
     }
 
     const shoulder = smoothstep(0, 1.6, dd);
@@ -82,21 +82,21 @@ export class Terrain {
     return this.sample(x, z, cand).h;
   }
 
-  sample(x: number, z: number, cand: Int32Array | null): { h: number; trail: number; dist: number; s: number } {
+  sample(x: number, z: number, cand: Int32Array | null): { h: number; trail: number; dist: number; s: number; d: number } {
     const c = this.course;
     const cands = cand ?? c.gatherCandidates(x, z, x, z, COURSE_R);
     const n = c.queryLegs(x, z, cands, COURSE_R, this.legs);
-    if (n === 0) return { h: this.farHeight(x, z), trail: 0, dist: Infinity, s: -1 };
+    if (n === 0) return { h: this.farHeight(x, z), trail: 0, dist: Infinity, s: -1, d: 30 };
     // group consecutive windows of the same physical leg (|Δs| < 130 m): nearest wins inside a
     // group (no plateau bleeding past a window's end); separate legs combine with a smooth union
-    let h = -Infinity, trail = 0, minDist = Infinity, s = -1;
+    let h = -Infinity, trail = 0, minDist = Infinity, s = -1, d = 30;
     let gBest = -1, gS = -1e9;
     const flush = () => {
       if (gBest < 0) return;
       const leg = this.legs[gBest];
       const r = this.legHeight(x, z, leg);
       h = h === -Infinity ? r.h : smax(h, r.h, 3);
-      if (leg.dist < minDist) { minDist = leg.dist; trail = r.trail; s = leg.s; }
+      if (leg.dist < minDist) { minDist = leg.dist; trail = r.trail; s = leg.s; d = leg.d; }
     };
     for (let i = 0; i < n; i++) {
       const leg = this.legs[i];
@@ -108,7 +108,7 @@ export class Terrain {
     flush();
     const w = smoothstep(240, COURSE_R - 20, minDist);
     if (w > 0) h = lerp(h, this.farHeight(x, z), w);
-    return { h, trail, dist: minDist, s };
+    return { h, trail, dist: minDist, s, d };
   }
 }
 

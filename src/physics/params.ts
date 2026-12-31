@@ -37,6 +37,9 @@ export const P = {
   brakeMaxF: 1500, brakeMaxR: 700,   // N at the contact patch
   brakeAssist: 0.93,                 // rider modulation: cap brake force at this fraction of grip (1 = allow lock-ups)
 
+  rearReserve: 0.3,                  // front brake fades once the rear wheel carries less than this share of the weight
+  slideFree: 0.09, slideKp: 60, slideKd: 4, // slide catch: free sideslip (rad), then rad/s² per rad and yaw damping
+
   // rider power & aero
   pedalPower: 750,    // W (short sprint)
   pedalMaxForce: 420, // N

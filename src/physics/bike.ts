@@ -85,6 +85,8 @@ export class Bike {
   /** Rotation accumulated while airborne (rad) about local axes: x pitch, y yaw, z roll. */
   airRot = new Vector3();
 
+  private caster = 0;      // self-aligning steer toward the direction of travel (rad)
+  private rearShare = 0.5; // smoothed share of the weight on the rear wheel
   private wasGrounded = false;
   private wasCrouch = false;
 
@@ -146,7 +148,7 @@ export class Bike {
     const dir = new Vector3(Math.sin(heading) * cp, Math.sin(pitch), -Math.cos(heading) * cp).multiplyScalar(speed);
     this.body.setLinvel({ x: dir.x, y: dir.y, z: dir.z }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    this.airTime = 0; this.airRot.set(0, 0, 0); this.lastLanding = null; this.leanCmd = 0; this.steerAngle = 0; this.groundTime = 1;
+    this.airTime = 0; this.airRot.set(0, 0, 0); this.lastLanding = null; this.leanCmd = 0; this.steerAngle = 0; this.caster = 0; this.rearShare = 0.5; this.groundTime = 1;
     this.front.compression = this.rear.compression = 0;
     this.readState();
   }
@@ -196,7 +198,11 @@ export class Bike {
     const settle = this.lastAir > 0.25 ? smoothstep(0, 0.25, this.groundTime) : 1;
     if (!this.wasGrounded && this.airTime > 0.1) delta = 0;
     delta *= settle;
-    const want = clamp(delta, -lock, lock);
+    // caster: a real front wheel trails its steering axis, so in a slide it swings to point where the bike is GOING.
+    // Without it, a front-heavy bike on a steep face leans left, steers left — and still yaws right.
+    const drift = this.wasGrounded && v > 3 ? Math.atan2(this.vel.dot(this.right) + this.angVel.dot(this.up) * this.rear.attach.z, vlong) : 0;
+    this.caster += (clamp(drift, -0.4, 0.4) - this.caster) * Math.min(1, dt * 30);
+    const want = clamp(delta, -lock, lock) + this.caster * smoothstep(3, 6, v);
     this.steerAngle += clamp(want - this.steerAngle, -P.maxSteerRate * dt, P.maxSteerRate * dt);
 
     // ---------- crouch / pop ----------
@@ -206,7 +212,11 @@ export class Bike {
     // ---------- wheels ----------
     const down = _w.copy(this.up).negate();
     let groundedCount = 0;
+    let brakeLoad = 0; // what the tyres really deliver, not what the levers ask for
     const avgN = _n.set(0, 0, 0);
+    const totalLoad = this.front.load + this.rear.load;
+    if (this.front.grounded && this.rear.grounded && totalLoad > 1) this.rearShare += (this.rear.load / totalLoad - this.rearShare) * Math.min(1, dt * 25);
+    else this.rearShare += (0.5 - this.rearShare) * Math.min(1, dt * 8);
     for (const wheel of [this.front, this.rear]) {
       const isFront = wheel === this.front;
       const A = _p.copy(wheel.attach).applyQuaternion(this.quat).add(this.pos);
@@ -266,12 +276,14 @@ export class Bike {
           const fyNeed = Math.min(mu.peak * Fz * Math.abs(pacejka(aPre)), mu.peak * Fz);
           brakeIn = Math.min(brakeIn, P.brakeAssist * Math.sqrt(Math.max((mu.peak * Fz) ** 2 - fyNeed * fyNeed, 0)));
           // feel for the rear going light: ease the front brake before it becomes an endo
-          if (isFront) brakeIn *= clamp(this.rear.load / (0.18 * P.mass * G), 0, 1);
+          // (steep run-outs put ~80% of the weight on the front wheel; below this load the rear can't hold a line)
+          if (isFront) brakeIn *= smoothstep(P.rearReserve * 0.4, P.rearReserve, this.rearShare);
+          else brakeIn = Math.min(brakeIn, 0.7 * mu.peak * Fz);
         }
         let locked = false;
         if (brakeIn > 0) {
           if (brakeIn > mu.peak * Fz) locked = true;
-          else Fx += -brakeIn * sgn;
+          else { Fx += -brakeIn * sgn; brakeLoad += brakeIn; }
         }
         if (!isFront && inp.pedal > 0 && vLong > -0.5) {
           Fx += inp.pedal * Math.min(P.pedalPower / Math.max(vLong, 1.5), P.pedalMaxForce) * (1 - inp.brakeR);
@@ -316,16 +328,29 @@ export class Bike {
       avgN.normalize();
       // ---------- low-speed balance assist (nobody balances at walking pace in a game) ----------
       // invisible balance assist: full at walking pace, 15% at speed
-      const assist = 1 - smoothstep(2.5, 6, v) * 0.85;
+      // …but body English takes over when steering alone can't hold the bike: steep ground unloads the tyres, so
+      // the lean error used to creep 12° → 70° with no rider input. The lean the rider ASKS for is never fought.
+      const leanErr = Math.abs(leanTarget - leanNow);
+      const rescue = Math.max(smoothstep(0.12, 0.4, leanErr), smoothstep(0.3, 0.55, -this.fwd.y));
+      const assist = Math.max(1 - smoothstep(2.5, 6, v) * 0.85, rescue);
       const acc = clamp(P.leanKp * (leanTarget - leanNow) - P.leanKd * leanRate, -P.maxLeanAccel, P.maxLeanAccel) * assist;
       // scaled by the roll inertia about the contact line (I + m·h²): must out-muscle gravity's m·g·h·φ
       const tau = acc * (I + P.mass * P.comHeight * P.comHeight) * (groundedCount / 2);
       this.addTorque(_v.copy(this.fwd).multiplyScalar(tau));
 
+      // slide catch: past a few degrees of sideslip the rider steers and hips the rear back in line. Small drifts are
+      // left alone; without this a light rear wheel on steep ground snaps round faster than anyone can react
+      if (v > 4) {
+        const beta = Math.atan2(this.vel.dot(this.right), vlong); // + = travelling to the right of where it points
+        const over = Math.sign(beta) * Math.max(0, Math.abs(beta) - P.slideFree);
+        const yawAcc = clamp(-P.slideKp * over, -14, 14) - (over !== 0 ? P.slideKd * this.angVel.dot(this.up) : 0);
+        this.addTorque(_v.copy(this.up).multiplyScalar(yawAcc * P.inertiaYaw * smoothstep(4, 8, v)));
+      }
+
       // rider shifts hips back/down under braking: CoM moves rearward → nose-up moment
-      const brakeLoad = (this.front.grounded ? inp.brakeF * P.brakeMaxF : 0) + (this.rear.grounded ? inp.brakeR * P.brakeMaxR : 0);
       if (brakeLoad > 0) {
-        const shift = P.brakeHipShift * Math.min(1, brakeLoad / 1200);
+        // on steep ground hips go right back behind the saddle
+        const shift = (P.brakeHipShift + 0.14 * smoothstep(0.2, 0.6, -this.fwd.y)) * Math.min(1, brakeLoad / 500);
         const tauShift = (P.mass * G * shift + brakeLoad * shift * 0.8);
         this.addTorque(_v.copy(this.right).multiplyScalar(tauShift));
       }

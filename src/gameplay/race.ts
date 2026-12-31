@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { clamp, G, smoothstep } from '../core/math';
 import { Bike, LandingEvent } from '../physics/bike';
 import { P } from '../physics/params';
-import { Course, SECTIONS } from '../terrain/course';
+import { Course, SECTIONS, Surface } from '../terrain/course';
 
 export type RaceState = 'ready' | 'riding' | 'crashed' | 'finished';
 
@@ -53,6 +53,13 @@ export class Race {
     for (let a = 0; a <= 30; a += 3) k = Math.max(k, Math.abs(c.kappaAt(s + a)));
     const speed = Math.min(7, Math.sqrt(3.5 / Math.max(k, 1e-3)));
     return { pos: new Vector3(c.xAt(s), c.yAt(s) + (P.comHeight + 0.08) / Math.cos(pitch), c.zAt(s)), heading: h, pitch, speed };
+  }
+
+  /** What the tyres are on: the section's surface on the line, loose rock beyond its edge. */
+  surface(): Surface {
+    const c = this.course, p = c.params(this.s);
+    const off = Math.hypot(this.bike.pos.x - c.xAt(this.s), this.bike.pos.z - c.zAt(this.s)) - p.width * 0.5;
+    return off > 0.6 ? Surface.Loose : p.surface;
   }
 
   restart() {
