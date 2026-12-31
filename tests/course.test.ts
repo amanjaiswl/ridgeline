@@ -1,3 +1,4 @@
+import { dragForce, P } from '../src/physics/params';
 import { describe, expect, it } from 'vitest';
 import { Course, JUMPS, DS } from '../src/terrain/course';
 import { designJump, simulateLanding, trajY, distanceForDrop } from '../src/terrain/jumpMath';
@@ -64,5 +65,21 @@ describe('course', () => {
   });
   it('checkpoints avoid jumps', () => {
     for (const cp of c.checkpoints) for (const j of c.jumps) expect(cp < j.sStart - 25 || cp > j.sEnd).toBe(true);
+  });
+});
+
+describe('every jump can be reached at speed', () => {
+  // The canyon run was once deep sand: the last gap needs ~15 m/s and sand tops out at ~11, so the game had no finish.
+  const c = new Course(1337);
+  it('approaches are on surfaces and grades that hold the design speed', () => {
+    for (const j of c.jumps) {
+      const p = c.params(j.sLip - 40);
+      const slope = (c.yAt(j.sLip - 90) - c.yAt(j.sLip - 10)) / 80;
+      const v = j.design.vMin;
+      // pedal power + gravity must beat rolling + drag at take-off speed
+      const drive = P.mass * 9.81 * slope + Math.min(P.pedalPower / v, P.pedalMaxForce);
+      const resist = P.crr[p.surface] * P.mass * 9.81 + dragForce(v, P.cdaAttack);
+      expect(drive, `jump at ${j.sLip}`).toBeGreaterThan(resist);
+    }
   });
 });

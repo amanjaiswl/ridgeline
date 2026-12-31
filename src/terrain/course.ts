@@ -30,7 +30,7 @@ export const SECTIONS: SectionDef[] = [
   { name: 'The Cliff', length: 400, grade: 0.12, width: 5, exposure: 0.8, depth: 200, curv: 0.006, wiggle: 120, surface: Surface.Slickrock },
   { name: 'Slickrock Flow', length: 700, grade: 0.09, width: 5, exposure: 0.35, depth: 60, curv: 0.02, wiggle: 55, rollers: { amp: 0.45, wavelength: 22 }, bank: 0.3, surface: Surface.Hardpack },
   { name: 'Kicker Line', length: 700, grade: 0.1, width: 6, exposure: 0.45, depth: 80, curv: 0.006, wiggle: 120, surface: Surface.Hardpack },
-  { name: 'Canyon Run', length: 700, grade: 0.06, width: 6, exposure: 0.7, depth: 220, curv: 0.004, wiggle: 140, surface: Surface.Sand },
+  { name: 'Canyon Run', length: 700, grade: 0.06, width: 6, exposure: 0.7, depth: 220, curv: 0.004, wiggle: 140, surface: Surface.Hardpack },
 ];
 
 // Gap speeds come from ballistics (clear the gap landing ~1 m below the lip). Windows are narrow
@@ -116,7 +116,7 @@ export class Course {
     while (i < n) {
       const s = i * DS;
       const jd = sorted[ji];
-      if (jd) {
+      if (jd && s > jd.lipS - 60) { // no kicker is longer than 60 m; designing the jump is the slow part
         const approach = this.baseSlope(s);
         const geo = designJump(jd, approach);
         const sStart = jd.lipS - geo.kickerLen;

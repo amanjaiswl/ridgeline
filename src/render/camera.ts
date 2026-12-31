@@ -12,11 +12,12 @@ export interface CamSettings {
 }
 
 // Helmet-cam framing like real footage: pitched well down, horizon in the top fifth, bars/arms in the lower third.
-export const defaultCam: CamSettings = { baseFov: 86, speedFov: 12, shake: 1, rollFollow: 0.42, horizonLock: false, pitchDownDeg: 22 };
+export const defaultCam: CamSettings = { baseFov: 76, speedFov: 12, shake: 1, rollFollow: 0.42, horizonLock: false, pitchDownDeg: 21 };
 
 export interface CamFeed {
   pos: THREE.Vector3; quat: THREE.Quaternion;   // interpolated bike pose
-  vel: THREE.Vector3; speed: number;
+  vel: THREE.Vector3; speed: number; fwd: THREE.Vector3;
+  focus: THREE.Vector3;                         // the rider's body (separate from the bike in a crash)
   lean: number; yawRate: number; grounded: boolean;
   crouch: number;
   roughness: number;                            // suspension activity (m/s)
@@ -33,19 +34,26 @@ export class HelmetCam {
   settings = { ...defaultCam };
   trauma = 0;
   fovKick = 0;
-  mode: 'fp' | 'chase' = 'fp';
+  /** fp = helmet cam; chase = riding in third person; crash = watch the body; title = slow orbit at the gate */
+  mode: 'fp' | 'chase' | 'crash' | 'title' = 'fp';
+  /** ground height under a point, so outside cameras never dip into the terrain */
+  groundAt: (x: number, y: number, z: number) => number = () => -Infinity;
+  private orbit = 0;
   private q = new THREE.Quaternion();
-  private fov = 74;
+  private fov = 76;
   private t = 0;
   private noise = new Noise2D(4242);
   private lookYaw = 0;
   private chasePos = new THREE.Vector3();
-  private headLocal = new THREE.Vector3(0, 0.72, 0.0);
+  private lookPos = new THREE.Vector3();
+  private chaseDir = new THREE.Vector3();
+  private snapNext = true;
+  private headLocal = new THREE.Vector3(0, 0.70, 0.06);
   private tmpQ = new THREE.Quaternion();
   private tmpV = new THREE.Vector3();
 
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(74, aspect, 0.05, 60000);
+    this.camera = new THREE.PerspectiveCamera(76, aspect, 0.08, 16000);
   }
 
   addTrauma(t: number) { this.trauma = clamp(this.trauma + t, 0, 1); }
@@ -56,19 +64,41 @@ export class HelmetCam {
     this.trauma = Math.max(0, this.trauma - dt * 1.4);
     const cam = this.camera;
 
-    if (this.mode === 'chase') {
-      // crash cam: pull out behind and above, look at the rider
-      const back = this.tmpV.set(0, 0, 1).applyQuaternion(f.quat); back.y = 0;
-      if (back.lengthSq() < 1e-4) back.set(0, 0, 1);
-      back.normalize();
-      const want = f.pos.clone().addScaledVector(back, 5.5).add(new THREE.Vector3(0, 2.6, 0));
-      this.chasePos.lerp(want, 1 - Math.exp(-dt * 4));
-      cam.position.copy(this.chasePos);
-      cam.lookAt(f.pos);
-      this.fov = damp(this.fov, 62, 3, dt);
+    if (this.mode !== 'fp') {
+      const want = new THREE.Vector3(), look = f.pos.clone();
+      let fov = 58, rate = 6;
+      if (this.mode === 'title') {
+        // drifting three-quarter view with the low sun raking across rider and ridge
+        this.orbit += dt;
+        const a = 0.62 + Math.sin(this.orbit * 0.07) * 0.42, r = 4.3 + Math.sin(this.orbit * 0.05) * 0.5;
+        const h = Math.atan2(-f.fwd.x, -f.fwd.z);
+        want.set(Math.sin(h + a) * r, 0.35 + Math.sin(this.orbit * 0.06 + 1) * 0.25, Math.cos(h + a) * r).add(f.pos);
+        look.add(new THREE.Vector3(-Math.cos(h) * 1.1, 0.35, Math.sin(h) * 1.1)).addScaledVector(f.fwd, 1.2); // rider sits right of the menu
+        fov = 44; rate = 3;
+      } else if (this.mode === 'chase') {
+        const dir = this.tmpV.copy(f.speed > 2 ? f.vel : f.fwd).setY(0).normalize();
+        this.chaseDir.lerp(dir, 1 - Math.exp(-dt * 5)).normalize();
+        want.copy(f.pos).addScaledVector(this.chaseDir, -3.9).add(this.tmpV.set(0, 1.55, 0));
+        look.addScaledVector(this.chaseDir, 3).add(this.tmpV.set(0, 0.35, 0));
+        fov = 62 + s.speedFov * smoothstep(6, 24, f.speed); rate = 14;
+      } else {
+        const back = this.tmpV.copy(this.chaseDir.lengthSq() > 0.5 ? this.chaseDir : f.fwd).setY(0).normalize();
+        want.copy(f.focus).addScaledVector(back, -4.6).add(new THREE.Vector3(back.z * 1.6, 2.1, -back.x * 1.6));
+        look.copy(f.focus); fov = 52; rate = 3.2;
+      }
+      want.y = Math.max(want.y, this.groundAt(want.x, want.y + 6, want.z) + 0.45);
+      if (this.snapNext) { this.chasePos.copy(want); this.lookPos.copy(look); this.fov = fov; this.snapNext = false; }
+      this.chasePos.lerp(want, 1 - Math.exp(-dt * rate));
+      this.lookPos.lerp(look, 1 - Math.exp(-dt * (this.mode === 'crash' ? 9 : 16)));
+      cam.position.copy(this.chasePos); cam.lookAt(this.lookPos);
+      const tr = this.trauma * this.trauma * s.shake * 0.02;
+      cam.rotateX(tr * this.noise.n(this.t * 22, 11)); cam.rotateZ(tr * this.noise.n(this.t * 22, 37));
+      this.fov = damp(this.fov, fov, 3, dt);
       cam.fov = this.fov; cam.updateProjectionMatrix();
       return;
     }
+    if (this.snapNext) { this.snapNext = false; this.fov = s.baseFov; this.q.copy(f.quat); }
+    if (f.speed > 1) this.chaseDir.copy(f.vel).setY(0).normalize();
 
     // ---- head position: helmet on the rider, dropping when crouched ----
     const head = this.tmpV.copy(this.headLocal);
@@ -80,7 +110,7 @@ export class HelmetCam {
     head.y += vib * this.noise.n(this.t * 41, 7.1);
     head.z += vib * this.noise.n(this.t * 33, 3.7);
     cam.position.copy(head);
-    this.chasePos.copy(head);
+    this.chasePos.copy(head); this.lookPos.copy(f.pos);
 
     // ---- orientation ----
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(f.quat);
@@ -113,8 +143,6 @@ export class HelmetCam {
     cam.updateProjectionMatrix();
   }
 
-  snap(f: CamFeed) {
-    this.q.copy(f.quat);
-    this.mode = 'fp';
-  }
+  /** Cut (don't glide) to a mode. */
+  cut(mode: HelmetCam['mode']) { this.mode = mode; this.snapNext = true; }
 }

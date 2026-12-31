@@ -4,65 +4,91 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ridgeline — freeride descent</title>
-  <meta name="description" content="A first-person freeride mountain-bike descent down 5 km of exposed red-rock ridges. Real physics, in your browser." />
+  <meta name="description" content="Ride five kilometres of exposed red-rock ridge, first person, in your browser." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/src/ui/style.css" />
 </head>
 <body>
-  <canvas id="game"></canvas>
+  <canvas id="game" aria-label="Ridgeline game view"></canvas>
 
   <div id="hud" class="hidden">
-    <div id="hud-time">0:00.0</div>
+    <div id="hud-top"><span id="hud-time">0:00.0</span><span id="hud-split"></span></div>
+    <div id="hud-progress"><div id="hud-bar"></div><div id="hud-ticks"></div></div>
     <div id="hud-speed"><span id="hud-kmh">0</span><small>km/h</small></div>
-    <div id="hud-progress"><div id="hud-bar"></div></div>
-    <div id="toasts"></div>
+    <div id="hud-fps" class="hidden"></div>
+    <div id="toasts" aria-live="polite"></div>
     <div id="section-title"></div>
+    <div id="hint"></div>
+    <div id="count"></div>
     <div id="center-dot" class="hidden"></div>
+    <div id="crash" class="hidden"><div id="crash-reason"></div><div class="keys"><kbd>R</kbd> back to checkpoint</div></div>
   </div>
 
-  <div id="menu" class="overlay">
-    <div class="panel">
-      <h1>RIDGELINE</h1>
-      <p class="tag">5 km · 1 km vertical · exposed red-rock ridges · one line to the canyon floor</p>
-      <div id="loading">Carving the mountain… <span id="load-pct">0%</span></div>
-      <button id="ride" disabled>RIDE</button>
-      <div class="controls">
-        <div><b>W</b> pedal · <b>S</b> brake · <b>A / D</b> lean &amp; steer</div>
-        <div><b>Space</b> hold to compress, release to pop · <b>Shift</b> tuck</div>
-        <div>In the air: <b>↓</b> backflip · <b>↑</b> frontflip · <b>← →</b> spin · <b>Q / E</b> roll</div>
-        <div><b>R</b> back to checkpoint · <b>Backspace</b> restart · <b>Esc</b> pause · <b>G</b> tuning</div>
-        <div class="pad">Gamepad: LS lean · RT pedal · LT brake · A pop · RS tricks · B checkpoint</div>
+  <main id="menu" class="screen title">
+    <div class="col">
+      <h1>Ridgeline</h1>
+      <p class="lede">Five kilometres of exposed red rock, ten jumps, one line to the canyon floor.</p>
+      <div class="actions">
+        <button id="ride" class="primary" disabled><span id="ride-label">Loading</span><i id="load-bar"></i></button>
+        <button id="menu-settings" class="ghost">Settings</button>
       </div>
-      <p class="fine">Headphones recommended. Comfort settings in the pause menu.</p>
+      <p id="best-line"></p>
+      <dl class="controls">
+        <div><dt><kbd>W</kbd><kbd>S</kbd></dt><dd>Pedal, brake</dd></div>
+        <div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>Lean and steer</dd></div>
+        <div><dt><kbd>Space</kbd></dt><dd>Hold to crouch, release to pop</dd></div>
+        <div><dt><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></dt><dd>Flips and spins in the air</dd></div>
+        <div><dt><kbd>R</kbd><kbd>V</kbd><kbd>Esc</kbd></dt><dd>Checkpoint, camera, pause</dd></div>
+      </dl>
+      <p class="fine">Gamepads work too. Best with headphones.</p>
     </div>
-  </div>
+  </main>
 
-  <div id="pause" class="overlay hidden">
-    <div class="panel">
+  <div id="pause" class="screen hidden">
+    <div class="col">
       <h2>Paused</h2>
-      <label>Field of view <input id="opt-fov" type="range" min="70" max="105" value="86" /></label>
-      <label>Camera shake <input id="opt-shake" type="range" min="0" max="100" value="100" /></label>
-      <label>Lens distortion <input id="opt-distort" type="range" min="0" max="50" value="32" /></label>
-      <label>Speed blur <input id="opt-blur" type="range" min="0" max="100" value="100" /></label>
-      <label>Volume <input id="opt-vol" type="range" min="0" max="100" value="80" /></label>
-      <label class="check"><input id="opt-horizon" type="checkbox" /> Lock horizon (comfort)</label>
-      <label class="check"><input id="opt-dot" type="checkbox" /> Centre dot (comfort)</label>
-      <label class="check"><input id="opt-assist" type="checkbox" checked /> Jump speed assist</label>
-      <button id="resume">Resume</button>
+      <div class="actions stack">
+        <button id="resume" class="primary">Resume</button>
+        <button id="restart" class="ghost">Restart run</button>
+        <button id="pause-settings" class="ghost">Settings</button>
+        <button id="quit" class="ghost">Quit to title</button>
+      </div>
     </div>
   </div>
 
-  <div id="finish" class="overlay hidden">
-    <div class="panel">
+  <div id="finish" class="screen hidden">
+    <div class="col">
       <h2>Canyon floor</h2>
-      <div id="finish-time" class="big"></div>
-      <div id="finish-best"></div>
-      <div id="finish-tricks"></div>
-      <button id="again">Ride again</button>
+      <div id="finish-time"></div>
+      <p id="finish-best"></p>
+      <p id="finish-stats"></p>
+      <div class="actions">
+        <button id="again" class="primary">Ride again</button>
+        <button id="finish-quit" class="ghost">Quit to title</button>
+      </div>
     </div>
   </div>
 
-  <div id="crash" class="hidden"><div id="crash-reason"></div><div class="hint">R / B — back to checkpoint</div></div>
+  <div id="settings" class="screen hidden">
+    <div class="col">
+      <h2>Settings</h2>
+      <div class="rows">
+        <label>Graphics <select id="opt-quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+        <label>Adaptive resolution <input id="opt-adaptive" type="checkbox" checked /></label>
+        <label>Show frame rate <input id="opt-fps" type="checkbox" /></label>
+        <label>Volume <input id="opt-vol" type="range" min="0" max="100" value="80" /></label>
+        <label>Field of view <input id="opt-fov" type="range" min="62" max="98" value="76" /></label>
+        <label>Camera shake <input id="opt-shake" type="range" min="0" max="100" value="100" /></label>
+        <label>Lens distortion <input id="opt-distort" type="range" min="0" max="45" value="20" /></label>
+        <label>Speed blur <input id="opt-blur" type="range" min="0" max="100" value="80" /></label>
+        <label>Lock horizon <input id="opt-horizon" type="checkbox" /></label>
+        <label>Centre dot <input id="opt-dot" type="checkbox" /></label>
+        <label>Jump speed assist <input id="opt-assist" type="checkbox" checked /></label>
+      </div>
+      <p id="quality-note" class="fine"></p>
+      <button id="settings-back" class="primary">Done</button>
+    </div>
+  </div>
 
   <script type="module" src="/src/main.ts"></script>
 </body>

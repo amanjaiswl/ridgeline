@@ -37,6 +37,9 @@ export const P = {
   brakeMaxF: 1500, brakeMaxR: 700,   // N at the contact patch
   brakeAssist: 0.93,                 // rider modulation: cap brake force at this fraction of grip (1 = allow lock-ups)
 
+  rearReserve: 0.3,                  // front brake fades once the rear wheel carries less than this share of the weight
+  slideFree: 0.09, slideKp: 60, slideKd: 4, // slide catch: free sideslip (rad), then rad/s² per rad and yaw damping
+
   // rider power & aero
   pedalPower: 750,    // W (short sprint)
   pedalMaxForce: 420, // N
@@ -49,7 +52,7 @@ export const P = {
   // linearised roll dynamics about the contact line: ω² ≈ (m·h/I_c)·g·kp, 2ζω ≈ (m·h/I_c)·kd.
   steerKp: 1.9, steerKd: 7.4,
   leanKp: 26, leanKd: 10,       // low-speed torque assist (walking pace only) — rad/s² per rad
-  maxLeanRate: 2.4,             // rad/s — how fast a rider can flick the bike over
+  maxLeanRate: 3.4,             // rad/s — how fast a rider can flick the bike over
   maxLeanAccel: 22,             // rad/s² cap on the balance assist
   maxLeanDeg: 52,
   airPitchAccel: 11, airYawAccel: 9, airRollAccel: 7,   // rad/s²
